@@ -23,7 +23,6 @@ export interface PharmacyLocation {
   googleMapsUrl: string;
 }
 
-// Local curated baseline — you can append more entries anytime
 export const MEDICATION_ALTERNATIVES: MedicationAlternative[] = [
   {
     brandOrTarget: "Dulaglutide (Trulicity)",
@@ -32,7 +31,7 @@ export const MEDICATION_ALTERNATIVES: MedicationAlternative[] = [
     typicalRetailMonthly: 890,
     estimatedDiscountMonthly: 25,
     formularyNote:
-      "Tier 1 generic first-line options often carry $0–$25 copays without step-therapy delays.",
+      "Tier 1 generic first-line options often carry low copays without step-therapy hurdles.",
     clinicalGuardrail:
       "Never change diabetes medication or dosage without prescriber approval.",
   },
@@ -43,7 +42,7 @@ export const MEDICATION_ALTERNATIVES: MedicationAlternative[] = [
     typicalRetailMonthly: 340,
     estimatedDiscountMonthly: 65,
     formularyNote:
-      "FDA-rated generic inhaler available on most Tier 1/Tier 2 formularies.",
+      "Generic inhaler options are often placed on lower formulary tiers.",
     clinicalGuardrail:
       "Ask your prescriber or pharmacist before switching inhaler devices.",
   },
@@ -54,9 +53,9 @@ export const MEDICATION_ALTERNATIVES: MedicationAlternative[] = [
     typicalRetailMonthly: 560,
     estimatedDiscountMonthly: 10,
     formularyNote:
-      "Eligible commercial or low-income patients may qualify for copay savings or foundation assistance.",
+      "Eligible commercial or income-qualifying patients may access copay savings or PAP grants.",
     clinicalGuardrail:
-      "Do not skip doses of anticoagulants while awaiting prior authorization.",
+      "Do not skip anticoagulant doses while awaiting prior authorization.",
   },
   {
     brandOrTarget: "Atorvastatin (Lipitor)",
@@ -109,7 +108,8 @@ export async function fetchRxNormSuggestions(query: string): Promise<string[]> {
       const res = await fetch(
         "https://rxnav.nlm.nih.gov/REST/Prescribe/displaynames.json"
       );
-      if (res.ok) {
+      const contentType = res.headers.get("content-type") ?? "";
+      if (res.ok && contentType.includes("json")) {
         const data = (await res.json()) as {
           displayTermsList?: { term?: string[] };
         };
@@ -157,7 +157,8 @@ export async function searchOpenFdaAlternatives(
     const encoded = encodeURIComponent(`"${clean}"`);
     const url = `https://api.fda.gov/drug/ndc.json?search=(brand_name:${encoded}+OR+generic_name:${encoded}+OR+active_ingredients.name:${encoded})&limit=6`;
     const res = await fetch(url);
-    if (!res.ok) return localHits;
+    const contentType = res.headers.get("content-type") ?? "";
+    if (!res.ok || !contentType.includes("json")) return localHits;
 
     const json = (await res.json()) as {
       results?: Array<{
@@ -201,10 +202,25 @@ export async function searchOpenFdaAlternatives(
   }
 }
 
-export function buildGoogleMapsSearchUrl(queryText: string): string {
-  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
-    queryText
-  )}`;
+function buildMapsLink(query: string): string {
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
+}
+
+function haversineMiles(
+  lat1: number,
+  lon1: number,
+  lat2: number,
+  lon2: number
+): number {
+  const R = 3958.8;
+  const dLat = ((lat2 - lat1) * Math.PI) / 180;
+  const dLon = ((lon2 - lon1) * Math.PI) / 180;
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos((lat1 * Math.PI) / 180) *
+      Math.cos((lat2 * Math.PI) / 180) *
+      Math.sin(dLon / 2) ** 2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
 export async function fetchRealPharmaciesByZip(zipCode: string): Promise<{
@@ -217,9 +233,13 @@ export async function fetchRealPharmaciesByZip(zipCode: string): Promise<{
     return { resolvedZip: "", cityState: "", pharmacies: [] };
   }
 
+  // 1. Resolve exact US ZIP coordinates first (strictly /us/{zip})
   const zipRes = await fetch(`https://api.zippopotam.us/us/${cleanZip}`);
-  if (!zipRes.ok) {
-    throw new Error(`Could not find US ZIP code ${cleanZip}`);
+  const zipContentType = zipRes.headers.get("content-type") ?? "";
+  if (!zipRes.ok || !zipContentType.includes("json")) {
+    throw new Error(
+      `ZIP code ${cleanZip} was not found. Please check the 5-digit U.S. ZIP.`
+    );
   }
 
   const zipData = (await zipRes.json()) as {
@@ -230,85 +250,170 @@ export async function fetchRealPharmaciesByZip(zipCode: string): Promise<{
       longitude: string;
     }>;
   };
+
   const place = zipData.places?.[0];
   if (!place) {
-    throw new Error(`No location data found for ZIP ${cleanZip}`);
+    throw new Error(`No coordinates available for ZIP ${cleanZip}.`);
   }
 
   const lat = Number(place.latitude);
   const lon = Number(place.longitude);
   const cityState = `${place["place name"]}, ${place["state abbreviation"]}`;
 
-  const overpassQuery = `[out:json][timeout:15];(node["amenity"="pharmacy"](around:10000,${lat},${lon});way["amenity"="pharmacy"](around:10000,${lat},${lon}););out center 25;`;
-  const osmRes = await fetch("https://overpass-api.de/api/interpreter", {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: `data=${encodeURIComponent(overpassQuery)}`,
-  });
+  // 2. Query Overpass around resolved US (lat, lon)
+  const delta = 0.16;
+  const south = (lat - delta).toFixed(4);
+  const west = (lon - delta).toFixed(4);
+  const north = (lat + delta).toFixed(4);
+  const east = (lon + delta).toFixed(4);
 
-  if (!osmRes.ok) {
-    throw new Error("Pharmacy directory temporarily busy — please try again.");
+  const query = `[out:json][timeout:8];nwr["amenity"="pharmacy"](${south},${west},${north},${east});out center 25;`;
+
+  const mirrors = [
+    "https://overpass.kumi.systems/api/interpreter",
+    "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
+    "https://overpass-api.de/api/interpreter",
+  ];
+
+  type OverpassEl = {
+    id: number;
+    lat?: number;
+    lon?: number;
+    center?: { lat: number; lon: number };
+    tags?: Record<string, string>;
+  };
+
+  for (const url of mirrors) {
+    try {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 6000);
+
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: `data=${encodeURIComponent(query)}`,
+        signal: controller.signal,
+      });
+      clearTimeout(timeoutId);
+
+      const contentType = res.headers.get("content-type") ?? "";
+      if (!res.ok || !contentType.includes("json")) continue;
+
+      const data = (await res.json()) as { elements?: OverpassEl[] };
+      const elements = data.elements ?? [];
+
+      if (elements.length > 0) {
+        const mapped = elements
+          .map((el: OverpassEl) => {
+            const tags = el.tags ?? {};
+            const pLat = el.lat ?? el.center?.lat ?? lat;
+            const pLon = el.lon ?? el.center?.lon ?? lon;
+            const dist = haversineMiles(lat, lon, pLat, pLon);
+            const name =
+              tags.name || tags.brand || tags.operator || "Local Pharmacy";
+            const street = [tags["addr:housenumber"], tags["addr:street"]]
+              .filter(Boolean)
+              .join(" ");
+            const city = tags["addr:city"] || place["place name"];
+            const state = tags["addr:state"] || place["state abbreviation"];
+            const postal = tags["addr:postcode"] || cleanZip;
+            const address = street
+              ? `${street}, ${city}, ${state} ${postal}`
+              : `${city}, ${state} ${postal}`;
+
+            return {
+              id: `osm-${el.id}`,
+              name,
+              category: (tags.drive_through === "yes" ||
+              (tags.opening_hours ?? "").includes("24/7")
+                ? "24-Hour / Drive-Thru"
+                : "Retail Chain") as PharmacyLocation["category"],
+              distanceMiles: `${dist.toFixed(1)} mi`,
+              rawDist: dist,
+              address,
+              hours: tags.opening_hours || "Open in Google Maps for live hours",
+              programNotes: tags.phone
+                ? `Phone: ${tags.phone} • Ask about copay cards & generic pricing`
+                : "Ask pharmacist about copay cards & generic cash discounts",
+              googleMapsUrl: buildMapsLink(
+                street
+                  ? `${name} ${street} ${city} ${state}`
+                  : `${name} ${pLat},${pLon}`
+              ),
+            };
+          })
+          .filter((item) => item.rawDist <= 25)
+          .sort((a, b) => a.rawDist - b.rawDist)
+          .slice(0, 10)
+          .map(({ rawDist: _unused, ...item }) => item);
+
+        if (mapped.length > 0) {
+          return { resolvedZip: cleanZip, cityState, pharmacies: mapped };
+        }
+      }
+    } catch {
+      // Try next mirror or bounded US Nominatim fallback
+    }
   }
 
-  const osmData = (await osmRes.json()) as {
-    elements?: Array<{
-      id: number;
-      lat?: number;
-      lon?: number;
-      center?: { lat: number; lon: number };
-      tags?: Record<string, string>;
+  // 3. Strictly US-only + bounded Nominatim fallback around (lat, lon)
+  const viewbox = `${(lon - 0.2).toFixed(4)},${(lat + 0.2).toFixed(4)},${(
+    lon + 0.2
+  ).toFixed(4)},${(lat - 0.2).toFixed(4)}`;
+  const nomUrl = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(
+    `pharmacy ${place["place name"]} ${place["state abbreviation"]}`
+  )}&countrycodes=us&viewbox=${encodeURIComponent(
+    viewbox
+  )}&bounded=1&format=json&addressdetails=1&limit=10`;
+
+  const nomRes = await fetch(nomUrl);
+  const nomContentType = nomRes.headers.get("content-type") ?? "";
+  if (nomRes.ok && nomContentType.includes("json")) {
+    const nomData = (await nomRes.json()) as Array<{
+      place_id: number;
+      lat: string;
+      lon: string;
+      name?: string;
+      display_name: string;
     }>;
-  };
 
-  const toMiles = (lat2: number, lon2: number) => {
-    const r = 3958.8;
-    const dLat = ((lat2 - lat) * Math.PI) / 180;
-    const dLon = ((lon2 - lon) * Math.PI) / 180;
-    const a =
-      Math.sin(dLat / 2) ** 2 +
-      Math.cos((lat * Math.PI) / 180) *
-        Math.cos((lat2 * Math.PI) / 180) *
-        Math.sin(dLon / 2) ** 2;
-    return r * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-  };
+    const mapped = nomData
+      .map((item) => {
+        const pLat = Number(item.lat);
+        const pLon = Number(item.lon);
+        const dist = haversineMiles(lat, lon, pLat, pLon);
+        const cleanName =
+          item.name || item.display_name.split(",")[0] || "Local Pharmacy";
+        const cleanAddress = item.display_name
+          .split(",")
+          .slice(1, 4)
+          .join(",")
+          .trim();
 
-  const items = (osmData.elements ?? [])
-    .map((el) => {
-      const tags = el.tags ?? {};
-      const pLat = el.lat ?? el.center?.lat ?? lat;
-      const pLon = el.lon ?? el.center?.lon ?? lon;
-      const dist = toMiles(pLat, pLon);
-      const name = tags.name || tags.brand || "Local Community Pharmacy";
-      const street = [tags["addr:housenumber"], tags["addr:street"]]
-        .filter(Boolean)
-        .join(" ");
-      const city = tags["addr:city"] || place["place name"];
-      const state = tags["addr:state"] || place["state abbreviation"];
-      const zip = tags["addr:postcode"] || cleanZip;
-      const address = street
-        ? `${street}, ${city}, ${state} ${zip}`
-        : `${city}, ${state} ${zip}`;
+        return {
+          id: `nom-${item.place_id}`,
+          name: cleanName,
+          category: "Retail Chain" as PharmacyLocation["category"],
+          distanceMiles: `${dist.toFixed(1)} mi`,
+          rawDist: dist,
+          address: cleanAddress || `${cityState} ${cleanZip}`,
+          hours: "Open in Google Maps for live store hours",
+          programNotes:
+            "Ask pharmacist about manufacturer copay cards & generic discounts",
+          googleMapsUrl: buildMapsLink(`${cleanName} ${cleanAddress || cleanZip}`),
+        };
+      })
+      .filter((item) => !Number.isNaN(item.rawDist) && item.rawDist <= 25)
+      .sort((a, b) => a.rawDist - b.rawDist)
+      .slice(0, 10)
+      .map(({ rawDist: _unused, ...item }) => item);
 
-      return {
-        id: `osm-${el.id}`,
-        name,
-        category: (tags.drive_through === "yes"
-          ? "24-Hour / Drive-Thru"
-          : "Retail Chain") as PharmacyLocation["category"],
-        distanceMiles: `${dist.toFixed(1)} mi`,
-        rawDist: dist,
-        address,
-        hours: tags.opening_hours || "Open in Google Maps for live hours",
-        programNotes:
-          tags.dispensing === "yes"
-            ? "Full prescription dispensing • Verify copay card acceptance"
-            : "Prescription pharmacy • Verify formulary & copay cards",
-        googleMapsUrl: buildGoogleMapsSearchUrl(`${name} ${address}`),
-      };
-    })
-    .sort((a, b) => a.rawDist - b.rawDist)
-    .slice(0, 10)
-    .map(({ rawDist: _ignored, ...rest }) => rest);
+    if (mapped.length > 0) {
+      return { resolvedZip: cleanZip, cityState, pharmacies: mapped };
+    }
+  }
 
-  return { resolvedZip: cleanZip, cityState, pharmacies: items };
+  throw new Error(
+    `Live map directory is temporarily busy for ${cityState} (${cleanZip}). Click "Search Top 10 Pharmacies" again in a moment.`
+  );
 }

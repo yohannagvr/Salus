@@ -1,2 +1,6 @@
-{"timestamp":"00:00:01.136","source":"Server","level":"LOG","message":""}
-{"timestamp":"00:00:07.197","source":"Browser","level":"INFO","message":"Download the React DevTools for a better development experience: https://react.dev/link/react-devtools"}
+{"timestamp":"00:00:01.386","source":"Server","level":"LOG","message":""}
+{"timestamp":"00:00:15.439","source":"Browser","level":"INFO","message":"Download the React DevTools for a better development experience: https://react.dev/link/react-devtools"}
+{"timestamp":"00:00:52.714","source":"Browser","level":"INFO","message":"[Salus] pharmacy_zip_searched {\"count\":6,\"zipPrefix\":\"799\"}"}
+{"timestamp":"00:06:34.063","source":"Browser","level":"INFO","message":"[Salus] demo_persona_selected {\"persona\":\"underinsuredFamily\"}"}
+{"timestamp":"00:06:37.687","source":"Browser","level":"INFO","message":"[Salus] intake_validated {\"medicationCount\":1}"}
+{"timestamp":"00:06:51.249","source":"Browser","level":"INFO","message":"[Salus] review_packet_downloaded {\"programType\":\"Foundation / PAP Grant\"}"}

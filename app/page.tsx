@@ -18,15 +18,30 @@ import {
   type MedicationAlternative,
   type PharmacyLocation,
 } from "../lib/pharmacy-tools";
+import { evaluateHospitalCharityCare } from "../lib/charity-care";
 
-type ActiveView = "home" | "advocate" | "alternatives" | "pharmacy";
+type ActiveView =
+  | "home"
+  | "advocate"
+  | "charity"
+  | "alternatives"
+  | "pharmacy"
+  | "mission";
 
 const STEPS = [
   { num: 1, label: "Intake & Upload" },
-  { num: 2, label: "Instant Savings" },
-  { num: 3, label: "Draft Packet" },
+  { num: 2, label: "Instant Savings & AI" },
+  { num: 3, label: "Draft Packet & Clinic Checklist" },
   { num: 4, label: "Review & Export" },
 ] as const;
+
+const CLINIC_CHECKLIST_ITEMS = [
+  "Prescriber Name, National Provider Identifier (NPI), & Wet/Digital Signature",
+  "Confirmed ICD-10 Diagnosis Code(s) from Clinical Chart Notes",
+  "Insurance Member ID, Group Number, RxBIN, & RxPCN (from front/back of card)",
+  "Proof of Household Income (recent pay stub, tax return, or clinic attestation)",
+  "Clinic / Facility Tax ID & Fax Number for Direct Manufacturer PAP Routing",
+];
 
 export default function SalusHomePage() {
   const [view, setView] = useState<ActiveView>("home");
@@ -37,8 +52,30 @@ export default function SalusHomePage() {
   const [humanConfirmed, setHumanConfirmed] = useState<boolean>(false);
   const [validationError, setValidationError] = useState<string | null>(null);
   const [isExporting, setIsExporting] = useState<boolean>(false);
+  const [clinicMode, setClinicMode] = useState<boolean>(true);
+  const [checkedAttachments, setCheckedAttachments] = useState<Record<string, boolean>>({});
 
-  // Live Alternatives state (RxNorm + openFDA)
+  // AI Cost-Savings Coach state
+  const [aiCoach, setAiCoach] = useState<{
+    headline: string;
+    actionSteps: string[];
+    pharmacistScript: string;
+    source: string;
+  } | null>(null);
+  const [isLoadingAiCoach, setIsLoadingAiCoach] = useState<boolean>(false);
+
+  // Hospital & Clinic Charity Care state
+  const [facilityName, setFacilityName] = useState<string>("");
+  const [facilityType, setFacilityType] = useState<
+    "Nonprofit Hospital" | "Community / County Clinic" | "Private / Urgent Care"
+  >("Nonprofit Hospital");
+  const [billAmount, setBillAmount] = useState<number>(2400);
+  const [charityIncome, setCharityIncome] = useState<number>(26000);
+  const [charityHouseholdSize, setCharityHouseholdSize] = useState<number>(3);
+  const [charityUninsured, setCharityUninsured] = useState<boolean>(true);
+  const [copiedCharityLetter, setCopiedCharityLetter] = useState<boolean>(false);
+
+  // Live Alternatives + "Ask Your Doctor" Discussion Note state
   const [altSearch, setAltSearch] = useState<string>("");
   const [showSuggestions, setShowSuggestions] = useState<boolean>(false);
   const [liveSuggestions, setLiveSuggestions] = useState<string[]>([]);
@@ -46,8 +83,10 @@ export default function SalusHomePage() {
     MEDICATION_ALTERNATIVES
   );
   const [isSearchingMeds, setIsSearchingMeds] = useState<boolean>(false);
+  const [doctorNoteItems, setDoctorNoteItems] = useState<MedicationAlternative[]>([]);
+  const [copiedDoctorNote, setCopiedDoctorNote] = useState<boolean>(false);
 
-  // Real ZIP Pharmacy Finder state (Zippopotam.us + OpenStreetMap Overpass)
+  // Real ZIP Pharmacy Finder state
   const [zipInput, setZipInput] = useState<string>("");
   const [resolvedZip, setResolvedZip] = useState<string>("");
   const [cityState, setCityState] = useState<string>("");
@@ -58,6 +97,26 @@ export default function SalusHomePage() {
   const summary = useMemo(() => matchAssistancePrograms(intake), [intake]);
   const selectedMatch: SavingsMatch | undefined =
     summary.matches[selectedMatchIndex] ?? summary.matches[0];
+
+  const charityAssessment = useMemo(
+    () =>
+      evaluateHospitalCharityCare({
+        facilityName,
+        facilityType,
+        billAmount,
+        annualIncome: charityIncome,
+        householdSize: charityHouseholdSize,
+        isUninsured: charityUninsured,
+      }),
+    [
+      facilityName,
+      facilityType,
+      billAmount,
+      charityIncome,
+      charityHouseholdSize,
+      charityUninsured,
+    ]
+  );
 
   React.useEffect(() => {
     let active = true;
@@ -80,6 +139,35 @@ export default function SalusHomePage() {
     };
   }, [altSearch]);
 
+  async function generateAiSavingsStrategy(
+    fplPercent: number,
+    currentIntake: SalusIntake
+  ) {
+    setIsLoadingAiCoach(true);
+    try {
+      const res = await fetch("/api/ai-advocate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          fplPercent,
+          formularyTier: currentIntake.formularyTier,
+          medications: currentIntake.medications.map((m) => ({
+            name: m.name,
+            dosage: m.dosage,
+            monthlyRetailCost: m.monthlyRetailCost,
+            requiresPriorAuth: m.requiresPriorAuth,
+          })),
+        }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setAiCoach(data);
+      }
+    } finally {
+      setIsLoadingAiCoach(false);
+    }
+  }
+
   async function handleZipSearch(e: React.FormEvent) {
     e.preventDefault();
     const clean = zipInput.replace(/\D/g, "").slice(0, 5);
@@ -96,9 +184,7 @@ export default function SalusHomePage() {
       setCityState(data.cityState);
       setPharmacies(data.pharmacies);
       if (data.pharmacies.length === 0) {
-        setPharmacyError(
-          `No pharmacy entries returned near ZIP ${clean} — try another nearby ZIP code.`
-        );
+        setPharmacyError(`No pharmacies found near ZIP ${clean}.`);
       }
       logSafeEvent("pharmacy_zip_searched", {
         zipPrefix: clean.slice(0, 3),
@@ -170,6 +256,7 @@ export default function SalusHomePage() {
     }
     setValidationError(null);
     setStep(2);
+    void generateAiSavingsStrategy(summary.fplPercent, parsed.data);
     logSafeEvent("intake_validated", {
       medicationCount: parsed.data.medications.length,
     });
@@ -202,20 +289,55 @@ export default function SalusHomePage() {
     }
   }
 
+  function toggleDoctorNoteItem(item: MedicationAlternative) {
+    setDoctorNoteItems((prev) => {
+      const exists = prev.some(
+        (x) =>
+          x.brandOrTarget === item.brandOrTarget &&
+          x.genericOrAlternative === item.genericOrAlternative
+      );
+      if (exists) {
+        return prev.filter(
+          (x) =>
+            !(
+              x.brandOrTarget === item.brandOrTarget &&
+              x.genericOrAlternative === item.genericOrAlternative
+            )
+        );
+      }
+      return [...prev, item];
+    });
+    setCopiedDoctorNote(false);
+  }
+
+  const formattedDoctorNote = useMemo(() => {
+    if (doctorNoteItems.length === 0) return "";
+    const lines = doctorNoteItems.map(
+      (item, idx) =>
+        `${idx + 1}. Current Rx: ${item.brandOrTarget} (est. $${item.typicalRetailMonthly}/mo) -> Ask about: ${item.genericOrAlternative} (est. ~$${item.estimatedDiscountMonthly}/mo).`
+    );
+    return `Questions for My Prescriber / Pharmacist:\n\n${lines.join(
+      "\n"
+    )}\n\nCould we review whether any of these lower-cost formulary alternatives or patient assistance programs are clinically appropriate for me?`;
+  }, [doctorNoteItems]);
+
   return (
     <div
       style={{
         minHeight: "100vh",
+        display: "flex",
+        flexDirection: "column",
         background:
           "radial-gradient(circle at top right, #d1fae5 0%, #f7fbf9 42%, #ffffff 100%)",
         color: "#1c2421",
         fontFamily: "inherit",
       }}
     >
+      {/* Top Navigation Bar */}
       <header
         style={{
           borderBottom: "1px solid #a7f3d0",
-          backgroundColor: "rgba(255, 255, 255, 0.9)",
+          backgroundColor: "rgba(255, 255, 255, 0.92)",
           backdropFilter: "blur(8px)",
           position: "sticky",
           top: 0,
@@ -224,7 +346,7 @@ export default function SalusHomePage() {
       >
         <div
           style={{
-            maxWidth: "1040px",
+            maxWidth: "1080px",
             margin: "0 auto",
             padding: "14px 24px",
             display: "flex",
@@ -276,13 +398,15 @@ export default function SalusHomePage() {
             </span>
           </button>
 
-          <nav style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+          <nav style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
             {(
               [
                 { id: "home", label: "Home" },
-                { id: "advocate", label: "Upload Rx & Savings" },
+                { id: "advocate", label: "Rx Savings & AI" },
+                { id: "charity", label: "Hospital Charity Care" },
                 { id: "alternatives", label: "Find Alternatives" },
                 { id: "pharmacy", label: "Nearest Pharmacy" },
+                { id: "mission", label: "Our Mission" },
               ] as const
             ).map((nav) => {
               const active = view === nav.id;
@@ -292,7 +416,7 @@ export default function SalusHomePage() {
                   type="button"
                   onClick={() => setView(nav.id)}
                   style={{
-                    padding: "8px 15px",
+                    padding: "8px 13px",
                     borderRadius: "999px",
                     border: active ? "1px solid #15803d" : "1px solid transparent",
                     backgroundColor: active ? "#ecfdf5" : "transparent",
@@ -311,9 +435,19 @@ export default function SalusHomePage() {
         </div>
       </header>
 
-      <main style={{ maxWidth: "1040px", margin: "0 auto", padding: "40px 24px 72px" }}>
+      <main
+        style={{
+          flex: 1,
+          width: "100%",
+          maxWidth: "1080px",
+          boxSizing: "border-box",
+          margin: "0 auto",
+          padding: "40px 24px 64px",
+        }}
+      >
+        {/* VIEW 1: HOME PAGE */}
         {view === "home" && (
-          <div style={{ display: "grid", gap: "36px" }}>
+          <div style={{ display: "grid", gap: "32px" }}>
             <section
               style={{
                 backgroundColor: "#ffffff",
@@ -322,7 +456,7 @@ export default function SalusHomePage() {
                 padding: "44px 36px",
                 boxShadow: "0 12px 32px rgba(21, 128, 61, 0.06)",
                 display: "grid",
-                gap: "20px",
+                gap: "18px",
               }}
             >
               <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
@@ -336,7 +470,7 @@ export default function SalusHomePage() {
                     borderRadius: "999px",
                   }}
                 >
-                  AI Healthcare Advocate • Human-Verified
+                  Human-Verified Healthcare Navigation
                 </span>
                 <span
                   style={{
@@ -354,16 +488,17 @@ export default function SalusHomePage() {
 
               <h1
                 style={{
-                  fontSize: "clamp(30px, 4.6vw, 44px)",
+                  fontSize: "clamp(28px, 4.4vw, 42px)",
                   fontWeight: 700,
                   lineHeight: 1.18,
                   letterSpacing: "-0.025em",
                   margin: 0,
-                  maxWidth: "760px",
+                  maxWidth: "820px",
                   color: "#14261c",
                 }}
               >
-                Stop overpaying for prescriptions or drowning in insurance paperwork.
+                Salus, An AI advocate that eliminates medical debt and delivers
+                instant savings.
               </h1>
 
               <p
@@ -371,14 +506,14 @@ export default function SalusHomePage() {
                   fontSize: "16px",
                   lineHeight: 1.65,
                   color: "#4b5852",
-                  maxWidth: "680px",
+                  maxWidth: "720px",
                   margin: 0,
                 }}
               >
-                Salus helps patients, families, and community clinics check financial
-                assistance eligibility, explore medication alternatives via RxNorm &amp;
-                openFDA, find nearby pharmacies by ZIP code, and prepare draft appeal
-                packets for clinician review.
+                Built for low-income families, chronic-care patients, and community
+                clinics—check prescription savings, screen hospital bills for charity
+                care, compare generic alternatives, and prepare human-reviewed packets
+                in minutes.
               </p>
 
               <div style={{ display: "flex", flexWrap: "wrap", gap: "12px", paddingTop: "6px" }}>
@@ -389,7 +524,7 @@ export default function SalusHomePage() {
                     setView("advocate");
                   }}
                   style={{
-                    padding: "14px 24px",
+                    padding: "14px 22px",
                     borderRadius: "14px",
                     border: "none",
                     backgroundColor: "#15803d",
@@ -406,13 +541,31 @@ export default function SalusHomePage() {
 
                 <button
                   type="button"
-                  onClick={() => setView("alternatives")}
+                  onClick={() => setView("charity")}
                   style={{
                     padding: "14px 20px",
                     borderRadius: "14px",
                     border: "1px solid #86efac",
                     backgroundColor: "#f0fdf4",
                     color: "#166534",
+                    fontSize: "14px",
+                    fontWeight: 600,
+                    cursor: "pointer",
+                    fontFamily: "inherit",
+                  }}
+                >
+                  Hospital &amp; Clinic Charity Care
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setView("alternatives")}
+                  style={{
+                    padding: "14px 20px",
+                    borderRadius: "14px",
+                    border: "1px solid #d1dbd5",
+                    backgroundColor: "#ffffff",
+                    color: "#1c2421",
                     fontSize: "14px",
                     fontWeight: 600,
                     cursor: "pointer",
@@ -437,15 +590,16 @@ export default function SalusHomePage() {
                     fontFamily: "inherit",
                   }}
                 >
-                  Find Nearest Pharmacy by ZIP
+                  Nearest Pharmacy by ZIP
                 </button>
               </div>
             </section>
 
+            {/* Balanced 2x2 Feature Grid */}
             <section
               style={{
                 display: "grid",
-                gridTemplateColumns: "repeat(auto-fit, minmax(270px, 1fr))",
+                gridTemplateColumns: "repeat(auto-fit, minmax(340px, 1fr))",
                 gap: "18px",
               }}
             >
@@ -460,14 +614,14 @@ export default function SalusHomePage() {
                 }}
               >
                 <div style={{ fontSize: "12px", fontWeight: 700, color: "#15803d" }}>
-                  01 • INSTANT SAVINGS &amp; FORMS
+                  01 • PRESCRIPTION SAVINGS &amp; AI COACH
                 </div>
                 <h2 style={{ fontSize: "20px", fontWeight: 700, margin: 0 }}>
-                  Upload Rx &amp; Match Programs
+                  Upload Rx &amp; Match Assistance
                 </h2>
                 <p style={{ fontSize: "14px", color: "#4b5852", margin: 0, lineHeight: 1.6 }}>
-                  Upload a prescription file or use a demo profile to estimate 2026
-                  Federal Poverty Level savings and download a draft packet.
+                  Calculate deterministic 2026 FPL savings, get AI cost-reduction steps,
+                  and download a multi-page packet with a clinic attachment checklist.
                 </p>
                 <button
                   type="button"
@@ -476,7 +630,7 @@ export default function SalusHomePage() {
                     setView("advocate");
                   }}
                   style={{
-                    marginTop: "6px",
+                    marginTop: "4px",
                     width: "fit-content",
                     background: "none",
                     border: "none",
@@ -489,7 +643,7 @@ export default function SalusHomePage() {
                     fontFamily: "inherit",
                   }}
                 >
-                  Open Savings Advocate →
+                  Open Rx Savings Advocate →
                 </button>
               </div>
 
@@ -504,20 +658,61 @@ export default function SalusHomePage() {
                 }}
               >
                 <div style={{ fontSize: "12px", fontWeight: 700, color: "#15803d" }}>
-                  02 • LIVE RXNORM &amp; OPENFDA
+                  02 • MEDICAL DEBT RELIEF
                 </div>
                 <h2 style={{ fontSize: "20px", fontWeight: 700, margin: 0 }}>
-                  Compare Medicine Alternatives
+                  Hospital &amp; Clinic Charity Care
                 </h2>
                 <p style={{ fontSize: "14px", color: "#4b5852", margin: 0, lineHeight: 1.6 }}>
-                  Type any medication name for live autocomplete suggestions and generic /
-                  active-ingredient lookups.
+                  Check whether a hospital or clinic bill qualifies for 50%–100% IRS
+                  501(r) financial assistance and copy an itemized audit request letter.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setView("charity")}
+                  style={{
+                    marginTop: "4px",
+                    width: "fit-content",
+                    background: "none",
+                    border: "none",
+                    padding: 0,
+                    color: "#166534",
+                    fontWeight: 600,
+                    fontSize: "13px",
+                    cursor: "pointer",
+                    textDecoration: "underline",
+                    fontFamily: "inherit",
+                  }}
+                >
+                  Screen a Medical Bill →
+                </button>
+              </div>
+
+              <div
+                style={{
+                  backgroundColor: "#ffffff",
+                  border: "1px solid #bbf7d0",
+                  borderRadius: "22px",
+                  padding: "24px",
+                  display: "grid",
+                  gap: "10px",
+                }}
+              >
+                <div style={{ fontSize: "12px", fontWeight: 700, color: "#15803d" }}>
+                  03 • ALTERNATIVES &amp; DOCTOR NOTE
+                </div>
+                <h2 style={{ fontSize: "20px", fontWeight: 700, margin: 0 }}>
+                  Compare Options &amp; Ask Your Doctor
+                </h2>
+                <p style={{ fontSize: "14px", color: "#4b5852", margin: 0, lineHeight: 1.6 }}>
+                  Search live RxNorm &amp; openFDA options and build a polite,
+                  one-click &ldquo;Ask Your Doctor&rdquo; checklist for your next visit.
                 </p>
                 <button
                   type="button"
                   onClick={() => setView("alternatives")}
                   style={{
-                    marginTop: "6px",
+                    marginTop: "4px",
                     width: "fit-content",
                     background: "none",
                     border: "none",
@@ -530,7 +725,7 @@ export default function SalusHomePage() {
                     fontFamily: "inherit",
                   }}
                 >
-                  Browse Alternatives →
+                  Explore Alternatives →
                 </button>
               </div>
 
@@ -545,20 +740,20 @@ export default function SalusHomePage() {
                 }}
               >
                 <div style={{ fontSize: "12px", fontWeight: 700, color: "#15803d" }}>
-                  03 • REAL ZIP PHARMACIES
+                  04 • OUR MISSION &amp; FOUNDER STORY
                 </div>
                 <h2 style={{ fontSize: "20px", fontWeight: 700, margin: 0 }}>
-                  Top 10 Pharmacies by ZIP
+                  Why Yohanna Velasquez Built Salus
                 </h2>
                 <p style={{ fontSize: "14px", color: "#4b5852", margin: 0, lineHeight: 1.6 }}>
-                  Enter a 5-digit ZIP code to find nearby pharmacies and open any
-                  location directly in Google Maps.
+                  Learn how Salus helps low-income families and uninsured patients
+                  unlock hidden aid with zero stored personal health data.
                 </p>
                 <button
                   type="button"
-                  onClick={() => setView("pharmacy")}
+                  onClick={() => setView("mission")}
                   style={{
-                    marginTop: "6px",
+                    marginTop: "4px",
                     width: "fit-content",
                     background: "none",
                     border: "none",
@@ -571,13 +766,14 @@ export default function SalusHomePage() {
                     fontFamily: "inherit",
                   }}
                 >
-                  Search by ZIP Code →
+                  Read Our Mission →
                 </button>
               </div>
             </section>
           </div>
         )}
 
+        {/* VIEW 2: UPLOAD PRESCRIPTION, AI COACH & CLINIC CHECKLIST */}
         {view === "advocate" && (
           <div style={{ display: "grid", gap: "20px" }}>
             <div
@@ -659,8 +855,8 @@ export default function SalusHomePage() {
                     </div>
                     <p style={{ fontSize: "12px", color: "#4b5852", margin: "4px 0 0" }}>
                       {uploadedFileName
-                        ? `Selected in browser memory: ${uploadedFileName} — review & confirm the fields below.`
-                        : "Files stay strictly in your browser session (never stored on a server). You can also load a demo profile."}
+                        ? `Selected in browser memory: ${uploadedFileName} — verify & edit your prescription fields below.`
+                        : "Files stay strictly in your browser session (never saved to a server). You can also load a demo profile."}
                     </p>
                   </div>
 
@@ -730,7 +926,7 @@ export default function SalusHomePage() {
                     }}
                   >
                     <label style={{ display: "grid", gap: "6px", fontSize: "13px", fontWeight: 600 }}>
-                      Patient Name (Synthetic / Demo Label)
+                      Patient Name (or Synthetic Demo Label)
                       <input
                         type="text"
                         value={intake.patientFullName}
@@ -838,10 +1034,25 @@ export default function SalusHomePage() {
                   </div>
 
                   <div style={{ display: "grid", gap: "10px" }}>
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                      <strong style={{ fontSize: "13px" }}>
-                        Prescriptions ({intake.medications.length})
-                      </strong>
+                    <div
+                      style={{
+                        display: "flex",
+                        flexWrap: "wrap",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        gap: "8px",
+                      }}
+                    >
+                      <div>
+                        <strong style={{ fontSize: "14px" }}>
+                          Prescriptions ({intake.medications.length})
+                        </strong>
+                        <p style={{ fontSize: "12px", color: "#5f6f67", margin: "2px 0 0" }}>
+                          Salus uses your 2026 Federal Poverty Level (FPL) %, coverage tier, and
+                          Prior Auth status to estimate savings across copay cards (25%), appeal
+                          packets (50%–65%), and Patient Assistance Grants (85%).
+                        </p>
+                      </div>
                       <button
                         type="button"
                         onClick={addMedication}
@@ -860,7 +1071,7 @@ export default function SalusHomePage() {
                       </button>
                     </div>
 
-{intake.medications.map((med, idx) => (
+                    {intake.medications.map((med, idx) => (
                       <div
                         key={med.id}
                         style={{
@@ -947,7 +1158,14 @@ export default function SalusHomePage() {
                           </label>
                         </div>
 
-                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: "12px" }}>
+                        <div
+                          style={{
+                            display: "flex",
+                            justifyContent: "space-between",
+                            alignItems: "center",
+                            fontSize: "12px",
+                          }}
+                        >
                           <label style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
                             <input
                               type="checkbox"
@@ -959,7 +1177,7 @@ export default function SalusHomePage() {
                             Requires Prior Authorization (insurance approval before coverage)
                           </label>
 
-                         {intake.medications.length > 1 && (
+                          {intake.medications.length > 1 && (
                             <button
                               type="button"
                               onClick={() => removeMedication(idx)}
@@ -1012,7 +1230,7 @@ export default function SalusHomePage() {
                         fontFamily: "inherit",
                       }}
                     >
-                      Calculate Instant Savings &amp; Matches →
+                      Calculate Instant Savings &amp; AI Action Plan →
                     </button>
                   </div>
                 </form>
@@ -1027,13 +1245,13 @@ export default function SalusHomePage() {
                   borderRadius: "24px",
                   padding: "28px",
                   display: "grid",
-                  gap: "16px",
+                  gap: "18px",
                 }}
               >
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                   <div>
                     <h2 style={{ fontSize: "24px", fontWeight: 700, margin: 0 }}>
-                      Instant Savings &amp; Program Matches
+                      Instant Savings &amp; AI Cost-Reduction Strategy
                     </h2>
                     <p style={{ fontSize: "13px", color: "#4b5852", margin: "6px 0 0" }}>
                       2026 FPL: <strong>{summary.fplPercent}%</strong> • Total Est. Savings:{" "}
@@ -1058,6 +1276,72 @@ export default function SalusHomePage() {
                   </button>
                 </div>
 
+                {/* AI Savings Coach Box */}
+                <div
+                  style={{
+                    borderRadius: "18px",
+                    border: "1px solid #86efac",
+                    backgroundColor: "#f0fdf4",
+                    padding: "18px",
+                    display: "grid",
+                    gap: "10px",
+                  }}
+                >
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                    }}
+                  >
+                    <span style={{ fontSize: "12px", fontWeight: 700, color: "#15803d" }}>
+                      SALUS AI ADVOCATE • DE-IDENTIFIED SAVINGS STRATEGY
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => generateAiSavingsStrategy(summary.fplPercent, intake)}
+                      style={{
+                        background: "none",
+                        border: "none",
+                        color: "#166534",
+                        fontSize: "12px",
+                        fontWeight: 600,
+                        textDecoration: "underline",
+                        cursor: "pointer",
+                        fontFamily: "inherit",
+                      }}
+                    >
+                      {isLoadingAiCoach ? "Generating..." : "Refresh AI Tips"}
+                    </button>
+                  </div>
+
+                  {aiCoach && (
+                    <>
+                      <div style={{ fontWeight: 700, fontSize: "15px", color: "#14261c" }}>
+                        {aiCoach.headline}
+                      </div>
+                      <ul style={{ margin: 0, paddingLeft: "20px", fontSize: "13px", color: "#3f4a45", lineHeight: 1.6 }}>
+                        {aiCoach.actionSteps.map((tip) => (
+                          <li key={tip}>{tip}</li>
+                        ))}
+                      </ul>
+                      <div
+                        style={{
+                          padding: "10px 12px",
+                          borderRadius: "10px",
+                          backgroundColor: "#ffffff",
+                          border: "1px solid #bbf7d0",
+                          fontSize: "12px",
+                          color: "#166534",
+                        }}
+                      >
+                        <strong>What to say at the pharmacy counter:</strong> &ldquo;
+                        {aiCoach.pharmacistScript}&rdquo;
+                      </div>
+                    </>
+                  )}
+                </div>
+
                 <div style={{ display: "grid", gap: "10px" }}>
                   {summary.matches.map((match, idx) => {
                     const selected = selectedMatchIndex === idx;
@@ -1080,7 +1364,7 @@ export default function SalusHomePage() {
                           padding: "16px",
                           borderRadius: "16px",
                           border: selected ? "1.5px solid #15803d" : "1px solid #dce5e0",
-                          backgroundColor: selected ? "#f0fdf4" : "#ffffff",
+                          backgroundColor: selected ? "#f7fbf9" : "#ffffff",
                           cursor: "pointer",
                         }}
                       >
@@ -1126,7 +1410,7 @@ export default function SalusHomePage() {
                       fontFamily: "inherit",
                     }}
                   >
-                    Generate Draft Packet →
+                    Generate Draft Packet &amp; Clinic Checklist →
                   </button>
                 </div>
               </section>
@@ -1143,9 +1427,41 @@ export default function SalusHomePage() {
                   gap: "16px",
                 }}
               >
-                <h2 style={{ fontSize: "24px", fontWeight: 700, margin: 0 }}>
-                  Draft Application &amp; Appeal Packet
-                </h2>
+                <div
+                  style={{
+                    display: "flex",
+                    flexWrap: "wrap",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    gap: "10px",
+                  }}
+                >
+                  <h2 style={{ fontSize: "24px", fontWeight: 700, margin: 0 }}>
+                    Draft Packet &amp; Clinic Attachment Checklist
+                  </h2>
+
+                  <label
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "8px",
+                      fontSize: "12px",
+                      fontWeight: 600,
+                      backgroundColor: "#f0fdf4",
+                      border: "1px solid #86efac",
+                      padding: "7px 12px",
+                      borderRadius: "999px",
+                      cursor: "pointer",
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={clinicMode}
+                      onChange={(e) => setClinicMode(e.target.checked)}
+                    />
+                    Clinic Navigator Attachment Checklist
+                  </label>
+                </div>
 
                 <div
                   style={{
@@ -1160,6 +1476,43 @@ export default function SalusHomePage() {
                   <strong>Draft Rationale Summary:</strong>
                   <p style={{ margin: "6px 0 0" }}>{selectedMatch.draftAppealRationale}</p>
                 </div>
+
+                {clinicMode && (
+                  <div
+                    style={{
+                      padding: "16px",
+                      borderRadius: "14px",
+                      backgroundColor: "#f7fbf9",
+                      border: "1px solid #bbf7d0",
+                      fontSize: "13px",
+                      display: "grid",
+                      gap: "10px",
+                    }}
+                  >
+                    <strong style={{ color: "#14532d" }}>
+                      Required Clinic &amp; Navigator Attachments Checklist (Check off as gathered):
+                    </strong>
+                    {CLINIC_CHECKLIST_ITEMS.map((item) => (
+                      <label
+                        key={item}
+                        style={{ display: "flex", alignItems: "flex-start", gap: "8px", cursor: "pointer" }}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={Boolean(checkedAttachments[item])}
+                          onChange={(e) =>
+                            setCheckedAttachments((prev) => ({
+                              ...prev,
+                              [item]: e.target.checked,
+                            }))
+                          }
+                          style={{ marginTop: "3px" }}
+                        />
+                        <span>{item}</span>
+                      </label>
+                    ))}
+                  </div>
+                )}
 
                 <div
                   style={{
@@ -1317,6 +1670,223 @@ export default function SalusHomePage() {
           </div>
         )}
 
+        {/* VIEW 3: HOSPITAL & CLINIC CHARITY CARE SCREENER */}
+        {view === "charity" && (
+          <section
+            style={{
+              backgroundColor: "#ffffff",
+              border: "1px solid #bbf7d0",
+              borderRadius: "24px",
+              padding: "32px",
+              display: "grid",
+              gap: "20px",
+            }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <div>
+                <h2 style={{ fontSize: "26px", fontWeight: 700, margin: 0 }}>
+                  Hospital &amp; Clinic Charity Care (501(r)) Screener
+                </h2>
+                <p style={{ fontSize: "14px", color: "#4b5852", margin: "6px 0 0" }}>
+                  Check whether a hospital or clinic bill qualifies for sliding-scale financial
+                  assistance under 2026 HHS Federal Poverty Guidelines.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setView("home")}
+                style={{
+                  background: "none",
+                  border: "none",
+                  textDecoration: "underline",
+                  cursor: "pointer",
+                  fontSize: "13px",
+                  fontFamily: "inherit",
+                }}
+              >
+                ← Home
+              </button>
+            </div>
+
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
+                gap: "14px",
+              }}
+            >
+              <label style={{ display: "grid", gap: "6px", fontSize: "13px", fontWeight: 600 }}>
+                Hospital or Clinic Name
+                <input
+                  type="text"
+                  placeholder="e.g., County General Hospital"
+                  value={facilityName}
+                  onChange={(e) => setFacilityName(e.target.value)}
+                  style={{
+                    padding: "10px 12px",
+                    borderRadius: "12px",
+                    border: "1px solid #cbd5d0",
+                    fontFamily: "inherit",
+                  }}
+                />
+              </label>
+
+              <label style={{ display: "grid", gap: "6px", fontSize: "13px", fontWeight: 600 }}>
+                Facility Type
+                <select
+                  value={facilityType}
+                  onChange={(e) =>
+                    setFacilityType(
+                      e.target.value as
+                        | "Nonprofit Hospital"
+                        | "Community / County Clinic"
+                        | "Private / Urgent Care"
+                    )
+                  }
+                  style={{
+                    padding: "10px 12px",
+                    borderRadius: "12px",
+                    border: "1px solid #cbd5d0",
+                    fontFamily: "inherit",
+                  }}
+                >
+                  <option value="Nonprofit Hospital">Nonprofit Hospital (IRS 501(r))</option>
+                  <option value="Community / County Clinic">Community / County Clinic</option>
+                  <option value="Private / Urgent Care">Private / Urgent Care</option>
+                </select>
+              </label>
+
+              <label style={{ display: "grid", gap: "6px", fontSize: "13px", fontWeight: 600 }}>
+                Total Medical Bill Amount ($)
+                <input
+                  type="number"
+                  min={0}
+                  step={50}
+                  value={billAmount}
+                  onChange={(e) => setBillAmount(Number(e.target.value))}
+                  style={{
+                    padding: "10px 12px",
+                    borderRadius: "12px",
+                    border: "1px solid #cbd5d0",
+                    fontFamily: "inherit",
+                  }}
+                />
+              </label>
+
+              <label style={{ display: "grid", gap: "6px", fontSize: "13px", fontWeight: 600 }}>
+                Annual Household Income ($)
+                <input
+                  type="number"
+                  min={0}
+                  step={500}
+                  value={charityIncome}
+                  onChange={(e) => setCharityIncome(Number(e.target.value))}
+                  style={{
+                    padding: "10px 12px",
+                    borderRadius: "12px",
+                    border: "1px solid #cbd5d0",
+                    fontFamily: "inherit",
+                  }}
+                />
+              </label>
+
+              <label style={{ display: "grid", gap: "6px", fontSize: "13px", fontWeight: 600 }}>
+                Household Size
+                <input
+                  type="number"
+                  min={1}
+                  max={15}
+                  value={charityHouseholdSize}
+                  onChange={(e) => setCharityHouseholdSize(Number(e.target.value))}
+                  style={{
+                    padding: "10px 12px",
+                    borderRadius: "12px",
+                    border: "1px solid #cbd5d0",
+                    fontFamily: "inherit",
+                  }}
+                />
+              </label>
+            </div>
+
+            <label style={{ display: "inline-flex", alignItems: "center", gap: "8px", fontSize: "13px" }}>
+              <input
+                type="checkbox"
+                checked={charityUninsured}
+                onChange={(e) => setCharityUninsured(e.target.checked)}
+              />
+              Patient was uninsured or underinsured at time of visit
+            </label>
+
+            {/* Deterministic Charity Care Outcome Card */}
+            <div
+              style={{
+                borderRadius: "18px",
+                border: "1.5px solid #15803d",
+                backgroundColor: "#f0fdf4",
+                padding: "20px",
+                display: "grid",
+                gap: "10px",
+              }}
+            >
+              <div style={{ fontSize: "12px", fontWeight: 700, color: "#15803d" }}>
+                2026 FPL: {charityAssessment.fplPercent}% • {charityAssessment.tierLabel}
+              </div>
+              <div style={{ fontSize: "22px", fontWeight: 700, color: "#14261c" }}>
+                Est. Bill Reduction: ${charityAssessment.estimatedBillReduction.toFixed(2)} (
+                {charityAssessment.estimatedDiscountPercent}% off) • Est. Balance: $
+                {charityAssessment.estimatedRemainingBalance.toFixed(2)}
+              </div>
+              <p style={{ fontSize: "13px", color: "#3f4a45", margin: 0, lineHeight: 1.6 }}>
+                {charityAssessment.plainLanguageGuidance}
+              </p>
+            </div>
+
+            <div style={{ display: "grid", gap: "8px" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <strong style={{ fontSize: "14px" }}>
+                  Draft Charity Care &amp; Itemized Bill Request Letter
+                </strong>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void navigator.clipboard.writeText(charityAssessment.draftLetter);
+                    setCopiedCharityLetter(true);
+                  }}
+                  style={{
+                    padding: "8px 14px",
+                    borderRadius: "10px",
+                    border: "none",
+                    backgroundColor: "#15803d",
+                    color: "#ffffff",
+                    fontSize: "12px",
+                    fontWeight: 600,
+                    cursor: "pointer",
+                    fontFamily: "inherit",
+                  }}
+                >
+                  {copiedCharityLetter ? "Copied Letter ✓" : "Copy Request Letter"}
+                </button>
+              </div>
+              <pre
+                style={{
+                  margin: 0,
+                  padding: "16px",
+                  borderRadius: "14px",
+                  border: "1px solid #cbd5d0",
+                  backgroundColor: "#f7fbf9",
+                  fontSize: "12.5px",
+                  lineHeight: 1.6,
+                  whiteSpace: "pre-wrap",
+                  fontFamily: "inherit",
+                }}
+              >
+                {charityAssessment.draftLetter}
+              </pre>
+            </div>
+          </section>
+        )}
+
+        {/* VIEW 4: MEDICINE ALTERNATIVES + "ASK YOUR DOCTOR" NOTE */}
         {view === "alternatives" && (
           <section
             style={{
@@ -1331,10 +1901,11 @@ export default function SalusHomePage() {
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
               <div>
                 <h2 style={{ fontSize: "26px", fontWeight: 700, margin: 0 }}>
-                  Lower-Cost Medicine &amp; Formulary Alternatives
+                  Medicine Alternatives &amp; &ldquo;Ask Your Doctor&rdquo; Card
                 </h2>
                 <p style={{ fontSize: "14px", color: "#4b5852", margin: "6px 0 0" }}>
-                  Live autocomplete via NIH RxNorm &amp; product lookup via openFDA.{" "}
+                  Live autocomplete via NIH RxNorm &amp; openFDA. Add any option to build a
+                  printable/copyable discussion note for your doctor.{" "}
                   {isSearchingMeds ? "Searching..." : ""}
                 </p>
               </div>
@@ -1353,6 +1924,83 @@ export default function SalusHomePage() {
                 ← Home
               </button>
             </div>
+
+            {/* "Ask Your Doctor" Discussion Card */}
+            {doctorNoteItems.length > 0 && (
+              <div
+                style={{
+                  borderRadius: "18px",
+                  border: "1.5px solid #15803d",
+                  backgroundColor: "#f0fdf4",
+                  padding: "18px",
+                  display: "grid",
+                  gap: "10px",
+                }}
+              >
+                <div
+                  style={{
+                    display: "flex",
+                    flexWrap: "wrap",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    gap: "8px",
+                  }}
+                >
+                  <strong style={{ fontSize: "15px", color: "#14532d" }}>
+                    Ask Your Doctor / Pharmacist Discussion Note ({doctorNoteItems.length} selected)
+                  </strong>
+                  <div style={{ display: "flex", gap: "8px" }}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void navigator.clipboard.writeText(formattedDoctorNote);
+                        setCopiedDoctorNote(true);
+                      }}
+                      style={{
+                        padding: "8px 14px",
+                        borderRadius: "10px",
+                        border: "none",
+                        backgroundColor: "#15803d",
+                        color: "#ffffff",
+                        fontSize: "12px",
+                        fontWeight: 600,
+                        cursor: "pointer",
+                        fontFamily: "inherit",
+                      }}
+                    >
+                      {copiedDoctorNote ? "Copied Note ✓" : "Copy Note for My Visit"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDoctorNoteItems([])}
+                      style={{
+                        padding: "8px 12px",
+                        borderRadius: "10px",
+                        border: "1px solid #86efac",
+                        backgroundColor: "#ffffff",
+                        fontSize: "12px",
+                        cursor: "pointer",
+                        fontFamily: "inherit",
+                      }}
+                    >
+                      Clear
+                    </button>
+                  </div>
+                </div>
+                <pre
+                  style={{
+                    margin: 0,
+                    fontSize: "13px",
+                    lineHeight: 1.55,
+                    whiteSpace: "pre-wrap",
+                    fontFamily: "inherit",
+                    color: "#1c2421",
+                  }}
+                >
+                  {formattedDoctorNote}
+                </pre>
+              </div>
+            )}
 
             <div style={{ position: "relative" }}>
               <input
@@ -1416,22 +2064,13 @@ export default function SalusHomePage() {
             </div>
 
             <div style={{ display: "grid", gap: "12px" }}>
-              {liveAlternatives.length === 0 ? (
-                <div
-                  style={{
-                    padding: "20px",
-                    borderRadius: "14px",
-                    backgroundColor: "#f7fbf9",
-                    border: "1px solid #dce5e0",
-                    fontSize: "14px",
-                    color: "#4b5852",
-                  }}
-                >
-                  No matches found for &ldquo;{altSearch}&rdquo;. Try another drug name or clear
-                  the search box.
-                </div>
-              ) : (
-                liveAlternatives.map((item, i) => (
+              {liveAlternatives.map((item, i) => {
+                const inNote = doctorNoteItems.some(
+                  (x) =>
+                    x.brandOrTarget === item.brandOrTarget &&
+                    x.genericOrAlternative === item.genericOrAlternative
+                );
+                return (
                   <div
                     key={`${item.brandOrTarget}-${i}`}
                     style={{
@@ -1459,31 +2098,51 @@ export default function SalusHomePage() {
                           {item.genericOrAlternative}
                         </h3>
                       </div>
-                      <span
-                        style={{
-                          height: "fit-content",
-                          backgroundColor: "#dcfce7",
-                          color: "#166534",
-                          fontWeight: 700,
-                          fontSize: "13px",
-                          padding: "4px 12px",
-                          borderRadius: "999px",
-                        }}
-                      >
-                        Est. ~${item.estimatedDiscountMonthly}/mo (vs. ${item.typicalRetailMonthly}/mo retail)
-                      </span>
+
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center" }}>
+                        <span
+                          style={{
+                            backgroundColor: "#dcfce7",
+                            color: "#166534",
+                            fontWeight: 700,
+                            fontSize: "13px",
+                            padding: "5px 12px",
+                            borderRadius: "999px",
+                          }}
+                        >
+                          Est. ~${item.estimatedDiscountMonthly}/mo (vs. ${item.typicalRetailMonthly}/mo retail)
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => toggleDoctorNoteItem(item)}
+                          style={{
+                            padding: "6px 12px",
+                            borderRadius: "999px",
+                            border: "1px solid #15803d",
+                            backgroundColor: inNote ? "#15803d" : "#ffffff",
+                            color: inNote ? "#ffffff" : "#166534",
+                            fontSize: "12px",
+                            fontWeight: 600,
+                            cursor: "pointer",
+                            fontFamily: "inherit",
+                          }}
+                        >
+                          {inNote ? "Added to Doctor Note ✓" : "+ Ask Your Doctor"}
+                        </button>
+                      </div>
                     </div>
                     <p style={{ fontSize: "13px", color: "#3f4a45", margin: 0 }}>{item.formularyNote}</p>
                     <p style={{ fontSize: "12px", color: "#166534", margin: 0, fontWeight: 600 }}>
                       Clinical Note: {item.clinicalGuardrail}
                     </p>
                   </div>
-                ))
-              )}
+                );
+              })}
             </div>
           </section>
         )}
 
+        {/* VIEW 5: NEAREST PHARMACY BY ZIP CODE */}
         {view === "pharmacy" && (
           <section
             style={{
@@ -1502,8 +2161,8 @@ export default function SalusHomePage() {
                 </h2>
                 <p style={{ fontSize: "14px", color: "#4b5852", margin: "6px 0 0" }}>
                   {resolvedZip
-                    ? `Showing up to ${pharmacies.length} pharmacies near ${cityState} (${resolvedZip}) • Location data © OpenStreetMap contributors.`
-                    : "Enter any 5-digit U.S. ZIP code below to look up nearby pharmacies and open any location in Google Maps."}
+                    ? `Showing ${pharmacies.length} options near ${cityState} (${resolvedZip}) • Location data © OpenStreetMap contributors.`
+                    : "Enter any 5-digit U.S. ZIP code below to find nearby pharmacies and open any location in Google Maps."}
                 </p>
               </div>
               <button
@@ -1640,7 +2299,173 @@ export default function SalusHomePage() {
             )}
           </section>
         )}
+
+        {/* VIEW 6: OUR MISSION & FOUNDER STORY */}
+        {view === "mission" && (
+          <section
+            style={{
+              backgroundColor: "#ffffff",
+              border: "1px solid #bbf7d0",
+              borderRadius: "24px",
+              padding: "36px",
+              display: "grid",
+              gap: "22px",
+            }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <span
+                style={{
+                  backgroundColor: "#dcfce7",
+                  color: "#166534",
+                  fontSize: "12px",
+                  fontWeight: 700,
+                  padding: "6px 14px",
+                  borderRadius: "999px",
+                }}
+              >
+                OUR MISSION &amp; FOUNDER NOTE
+              </span>
+              <button
+                type="button"
+                onClick={() => setView("home")}
+                style={{
+                  background: "none",
+                  border: "none",
+                  textDecoration: "underline",
+                  cursor: "pointer",
+                  fontSize: "13px",
+                  fontFamily: "inherit",
+                }}
+              >
+                ← Home
+              </button>
+            </div>
+
+            <h2 style={{ fontSize: "30px", fontWeight: 700, margin: 0, color: "#14261c" }}>
+              Salus, An AI advocate that eliminates medical debt and delivers instant
+              savings.
+            </h2>
+
+            <p style={{ fontSize: "15px", lineHeight: 1.7, color: "#3f4a45", margin: 0 }}>
+              Too many families walk away from the pharmacy counter empty-handed or delay
+              hospital care because financial aid programs, copay cards, and charity care
+              policies are buried in confusing paperwork. Salus translates complex
+              eligibility rules into clear, immediate action steps without storing
+              sensitive medical records.
+            </p>
+
+            <div
+              style={{
+                borderRadius: "18px",
+                border: "1px solid #86efac",
+                backgroundColor: "#f0fdf4",
+                padding: "22px",
+                display: "grid",
+                gap: "8px",
+              }}
+            >
+              <div style={{ fontSize: "12px", fontWeight: 700, color: "#15803d" }}>
+                FOUNDER NOTE
+              </div>
+              <div style={{ fontSize: "18px", fontWeight: 700, color: "#14261c" }}>
+                Founded by Yohanna Velasquez
+              </div>
+              <p style={{ fontSize: "14px", lineHeight: 1.65, color: "#3f4a45", margin: 0 }}>
+                Yohanna Velasquez created Salus with a clear goal: to build an accessible
+                tool that delivers real medical and prescription savings—especially for
+                low-income families and individuals who fall through the cracks without
+                traditional aid.
+              </p>
+            </div>
+
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
+                gap: "14px",
+              }}
+            >
+              <div
+                style={{
+                  padding: "16px",
+                  borderRadius: "14px",
+                  border: "1px solid #bbf7d0",
+                  backgroundColor: "#f7fbf9",
+                }}
+              >
+                <strong style={{ fontSize: "14px", color: "#14532d" }}>1. Zero PHI Stored</strong>
+                <p style={{ fontSize: "13px", color: "#4b5852", margin: "6px 0 0", lineHeight: 1.5 }}>
+                  Uploads and patient inputs stay strictly in your browser session and are
+                  never saved to an external database.
+                </p>
+              </div>
+              <div
+                style={{
+                  padding: "16px",
+                  borderRadius: "14px",
+                  border: "1px solid #bbf7d0",
+                  backgroundColor: "#f7fbf9",
+                }}
+              >
+                <strong style={{ fontSize: "14px", color: "#14532d" }}>
+                  2. Deterministic 2026 Math
+                </strong>
+                <p style={{ fontSize: "13px", color: "#4b5852", margin: "6px 0 0", lineHeight: 1.5 }}>
+                  Federal Poverty Level percentages and savings estimates are calculated
+                  by verified formulas—never guessed by AI.
+                </p>
+              </div>
+              <div
+                style={{
+                  padding: "16px",
+                  borderRadius: "14px",
+                  border: "1px solid #bbf7d0",
+                  backgroundColor: "#f7fbf9",
+                }}
+              >
+                <strong style={{ fontSize: "14px", color: "#14532d" }}>
+                  3. Human-in-the-Loop
+                </strong>
+                <p style={{ fontSize: "13px", color: "#4b5852", margin: "6px 0 0", lineHeight: 1.5 }}>
+                  Salus never fabricates diagnosis codes or auto-submits forms; patients
+                  and clinicians review every packet before filing.
+                </p>
+              </div>
+            </div>
+          </section>
+        )}
       </main>
+
+      {/* Footer with Gemini Attribution */}
+      <footer
+        style={{
+          borderTop: "1px solid #bbf7d0",
+          backgroundColor: "#ffffff",
+          padding: "20px 24px",
+          fontSize: "12.5px",
+          color: "#4b5852",
+        }}
+      >
+        <div
+          style={{
+            maxWidth: "1080px",
+            margin: "0 auto",
+            display: "flex",
+            flexWrap: "wrap",
+            justifyContent: "space-between",
+            alignItems: "center",
+            gap: "10px",
+          }}
+        >
+          <span>
+            <strong>Salus</strong> — Founded by Yohanna Velasquez • Ephemeral, Zero-PHI
+            Healthcare Savings Advocate.
+          </span>
+          <span>
+            Built with assistance from <strong>Google Gemini</strong> to generate this site.
+          </span>
+        </div>
+      </footer>
     </div>
   );
 }
