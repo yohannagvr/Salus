@@ -162,10 +162,25 @@ export default function SalusHomePage() {
       if (res.ok) {
         const data = await res.json();
         setAiCoach(data);
+        return;
       }
+    } catch {
+      // Fall through to deterministic local summary if route isn't present
     } finally {
       setIsLoadingAiCoach(false);
     }
+
+    setAiCoach({
+      headline: `Deterministic 2026 FPL & Assistance Summary (${fplPercent}% FPL)`,
+      actionSteps: [
+        "Compare cash/discount pricing against your retail quote before paying at the counter.",
+        "Ask your prescriber whether a generic or preferred formulary equivalent fits your care plan.",
+        "Gather income documentation and prescriber NPI details for manufacturer PAP or clinic aid.",
+      ],
+      pharmacistScript:
+        "Could you check cash/generic pricing and whether any manufacturer copay or assistance program applies to my prescriptions today?",
+      source: "Deterministic Local Summary",
+    });
   }
 
   async function handleZipSearch(e: React.FormEvent) {
@@ -320,6 +335,18 @@ export default function SalusHomePage() {
       "\n"
     )}\n\nCould we review whether any of these lower-cost formulary alternatives or patient assistance programs are clinically appropriate for me?`;
   }, [doctorNoteItems]);
+
+  const charityLetterText = useMemo(() => {
+    const targetFacility =
+      facilityName.trim() || "Patient Financial Services / Billing Department";
+    return `Date: ${new Date().toLocaleDateString("en-US")}\nTo: ${targetFacility} (${facilityType})\n\nSubject: Request for Itemized Bill, Financial Assistance / Charity Care Screening, and Account Hold\n\nDear Billing & Financial Assistance Team,\n\nI am requesting a complete itemized statement with CPT/HCPCS codes for my account, along with your hospital/clinic financial assistance policy and charity care application.\n\nBased on a household size of ${charityHouseholdSize} and estimated annual income of $${charityIncome.toLocaleString()}, estimated Federal Poverty Level standing is approximately ${charityAssessment.fplPercent}%. Estimated charity care reduction tier: ${charityAssessment.tierLabel}.\n\nPlease place a temporary hold on collection activity while I review and submit my financial assistance documentation.\n\nSincerely,\nPatient / Household Representative`;
+  }, [
+    facilityName,
+    facilityType,
+    charityHouseholdSize,
+    charityIncome,
+    charityAssessment,
+  ]);
 
   return (
     <div
@@ -826,7 +853,8 @@ export default function SalusHomePage() {
             </div>
 
             {step === 1 && (
-              <section
+              <form
+                onSubmit={handleContinueToStep2}
                 style={{
                   backgroundColor: "#ffffff",
                   border: "1px solid #bbf7d0",
@@ -895,7 +923,7 @@ export default function SalusHomePage() {
                         fontFamily: "inherit",
                       }}
                     >
-                      Demo: Jane Doe
+                      Demo: Chronic Care
                     </button>
                     <button
                       type="button"
@@ -912,329 +940,210 @@ export default function SalusHomePage() {
                         fontFamily: "inherit",
                       }}
                     >
-                      Demo: Carlos Vega
+                      Demo: Family
                     </button>
                   </div>
                 </div>
 
-                <form onSubmit={handleContinueToStep2} style={{ display: "grid", gap: "16px" }}>
-                  <div
-                    style={{
-                      display: "grid",
-                      gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))",
-                      gap: "14px",
-                    }}
-                  >
-                    <label style={{ display: "grid", gap: "6px", fontSize: "13px", fontWeight: 600 }}>
-                      Patient Name (or Synthetic Demo Label)
-                      <input
-                        type="text"
-                        value={intake.patientFullName}
-                        onChange={(e) => setIntake({ ...intake, patientFullName: e.target.value })}
-                        style={{
-                          padding: "10px 12px",
-                          borderRadius: "12px",
-                          border: "1px solid #cbd5d0",
-                          fontFamily: "inherit",
-                        }}
-                      />
-                    </label>
-
-                    <label style={{ display: "grid", gap: "6px", fontSize: "13px", fontWeight: 600 }}>
-                      Date of Birth
-                      <input
-                        type="date"
-                        value={intake.dateOfBirth}
-                        onChange={(e) => setIntake({ ...intake, dateOfBirth: e.target.value })}
-                        style={{
-                          padding: "10px 12px",
-                          borderRadius: "12px",
-                          border: "1px solid #cbd5d0",
-                          fontFamily: "inherit",
-                        }}
-                      />
-                    </label>
-
-                    <label style={{ display: "grid", gap: "6px", fontSize: "13px", fontWeight: 600 }}>
-                      Insurance Plan
-                      <input
-                        type="text"
-                        value={intake.insurancePlan}
-                        onChange={(e) => setIntake({ ...intake, insurancePlan: e.target.value })}
-                        style={{
-                          padding: "10px 12px",
-                          borderRadius: "12px",
-                          border: "1px solid #cbd5d0",
-                          fontFamily: "inherit",
-                        }}
-                      />
-                    </label>
-
-                    <label style={{ display: "grid", gap: "6px", fontSize: "13px", fontWeight: 600 }}>
-                      Formulary Tier
-                      <select
-                        value={intake.formularyTier}
-                        onChange={(e) =>
-                          setIntake({
-                            ...intake,
-                            formularyTier: e.target.value as SalusIntake["formularyTier"],
-                          })
-                        }
-                        style={{
-                          padding: "10px 12px",
-                          borderRadius: "12px",
-                          border: "1px solid #cbd5d0",
-                          fontFamily: "inherit",
-                        }}
-                      >
-                        <option value="Tier 1 (Generic)">Tier 1 (Generic)</option>
-                        <option value="Tier 2 (Preferred Brand)">Tier 2 (Preferred Brand)</option>
-                        <option value="Tier 3 (Non-Preferred)">Tier 3 (Non-Preferred)</option>
-                        <option value="Uninsured / High Deductible">Uninsured / High Deductible</option>
-                      </select>
-                    </label>
-
-                    <label style={{ display: "grid", gap: "6px", fontSize: "13px", fontWeight: 600 }}>
-                      Annual Household Income ($)
-                      <input
-                        type="number"
-                        min={0}
-                        step={100}
-                        value={intake.annualHouseholdIncome}
-                        onChange={(e) =>
-                          setIntake({ ...intake, annualHouseholdIncome: Number(e.target.value) })
-                        }
-                        style={{
-                          padding: "10px 12px",
-                          borderRadius: "12px",
-                          border: "1px solid #cbd5d0",
-                          fontFamily: "inherit",
-                        }}
-                      />
-                    </label>
-
-                    <label style={{ display: "grid", gap: "6px", fontSize: "13px", fontWeight: 600 }}>
-                      Household Size
-                      <input
-                        type="number"
-                        min={1}
-                        max={15}
-                        value={intake.householdSize}
-                        onChange={(e) =>
-                          setIntake({ ...intake, householdSize: Number(e.target.value) })
-                        }
-                        style={{
-                          padding: "10px 12px",
-                          borderRadius: "12px",
-                          border: "1px solid #cbd5d0",
-                          fontFamily: "inherit",
-                        }}
-                      />
-                    </label>
-                  </div>
-
-                  <div style={{ display: "grid", gap: "10px" }}>
-                    <div
-                      style={{
-                        display: "flex",
-                        flexWrap: "wrap",
-                        justifyContent: "space-between",
-                        alignItems: "center",
-                        gap: "8px",
-                      }}
-                    >
-                      <div>
-                        <strong style={{ fontSize: "14px" }}>
-                          Prescriptions ({intake.medications.length})
-                        </strong>
-                        <p style={{ fontSize: "12px", color: "#5f6f67", margin: "2px 0 0" }}>
-                          Salus uses your 2026 Federal Poverty Level (FPL) %, coverage tier, and
-                          Prior Auth status to estimate savings across copay cards (25%), appeal
-                          packets (50%–65%), and Patient Assistance Grants (85%).
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={addMedication}
-                        style={{
-                          background: "none",
-                          border: "none",
-                          color: "#166534",
-                          fontWeight: 600,
-                          fontSize: "12px",
-                          cursor: "pointer",
-                          textDecoration: "underline",
-                          fontFamily: "inherit",
-                        }}
-                      >
-                        + Add Medication
-                      </button>
-                    </div>
-
-                    {intake.medications.map((med, idx) => (
-                      <div
-                        key={med.id}
-                        style={{
-                          border: "1px solid #bbf7d0",
-                          backgroundColor: "#f7fbf9",
-                          borderRadius: "14px",
-                          padding: "14px",
-                          display: "grid",
-                          gap: "12px",
-                        }}
-                      >
-                        <div
-                          style={{
-                            display: "grid",
-                            gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))",
-                            gap: "12px",
-                          }}
-                        >
-                          <label style={{ display: "grid", gap: "5px", fontSize: "12px", fontWeight: 600 }}>
-                            <span>Medication Name</span>
-                            <input
-                              type="text"
-                              placeholder="e.g., Metformin or Dulaglutide"
-                              value={med.name}
-                              onChange={(e) => updateMedication(idx, { name: e.target.value })}
-                              style={{
-                                padding: "9px 11px",
-                                borderRadius: "10px",
-                                border: "1px solid #cbd5d0",
-                                backgroundColor: "#ffffff",
-                                fontFamily: "inherit",
-                                fontSize: "13px",
-                              }}
-                            />
-                            <span style={{ fontSize: "11px", fontWeight: 400, color: "#5f6f67" }}>
-                              Brand or generic name on your label
-                            </span>
-                          </label>
-
-                          <label style={{ display: "grid", gap: "5px", fontSize: "12px", fontWeight: 600 }}>
-                            <span>Strength &amp; Tablets / Frequency</span>
-                            <input
-                              type="text"
-                              placeholder="e.g., 500 mg, 2 tablets daily"
-                              value={med.dosage}
-                              onChange={(e) => updateMedication(idx, { dosage: e.target.value })}
-                              style={{
-                                padding: "9px 11px",
-                                borderRadius: "10px",
-                                border: "1px solid #cbd5d0",
-                                backgroundColor: "#ffffff",
-                                fontFamily: "inherit",
-                                fontSize: "13px",
-                              }}
-                            />
-                            <span style={{ fontSize: "11px", fontWeight: 400, color: "#5f6f67" }}>
-                              Dose in mg/mcg and how often taken
-                            </span>
-                          </label>
-
-                          <label style={{ display: "grid", gap: "5px", fontSize: "12px", fontWeight: 600 }}>
-                            <span>Current Monthly Cost ($)</span>
-                            <input
-                              type="number"
-                              min={0}
-                              step="0.01"
-                              placeholder="e.g., 340"
-                              value={med.monthlyRetailCost}
-                              onChange={(e) =>
-                                updateMedication(idx, { monthlyRetailCost: Number(e.target.value) })
-                              }
-                              style={{
-                                padding: "9px 11px",
-                                borderRadius: "10px",
-                                border: "1px solid #cbd5d0",
-                                backgroundColor: "#ffffff",
-                                fontFamily: "inherit",
-                                fontSize: "13px",
-                              }}
-                            />
-                            <span style={{ fontSize: "11px", fontWeight: 400, color: "#5f6f67" }}>
-                              30-day retail or out-of-pocket price
-                            </span>
-                          </label>
-                        </div>
-
-                        <div
-                          style={{
-                            display: "flex",
-                            justifyContent: "space-between",
-                            alignItems: "center",
-                            fontSize: "12px",
-                          }}
-                        >
-                          <label style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
-                            <input
-                              type="checkbox"
-                              checked={med.requiresPriorAuth}
-                              onChange={(e) =>
-                                updateMedication(idx, { requiresPriorAuth: e.target.checked })
-                              }
-                            />
-                            Requires Prior Authorization (insurance approval before coverage)
-                          </label>
-
-                          {intake.medications.length > 1 && (
-                            <button
-                              type="button"
-                              onClick={() => removeMedication(idx)}
-                              style={{
-                                background: "none",
-                                border: "none",
-                                color: "#4b5852",
-                                textDecoration: "underline",
-                                cursor: "pointer",
-                                fontSize: "12px",
-                                fontFamily: "inherit",
-                              }}
-                            >
-                              Remove
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-
-                  {validationError && (
-                    <div
-                      role="alert"
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))",
+                    gap: "14px",
+                  }}
+                >
+                  <label style={{ display: "grid", gap: "6px", fontSize: "13px", fontWeight: 600 }}>
+                    Household Size
+                    <input
+                      type="number"
+                      min={1}
+                      max={12}
+                      value={intake.householdSize}
+                      onChange={(e) =>
+                        setIntake({
+                          ...intake,
+                          householdSize: Math.max(1, Number(e.target.value) || 1),
+                        })
+                      }
                       style={{
                         padding: "10px 12px",
                         borderRadius: "10px",
-                        backgroundColor: "#fef3c7",
-                        border: "1px solid #fcd34d",
-                        color: "#78350f",
-                        fontSize: "13px",
+                        border: "1px solid #cbd5e1",
+                        fontFamily: "inherit",
+                      }}
+                    />
+                  </label>
+
+                  <label style={{ display: "grid", gap: "6px", fontSize: "13px", fontWeight: 600 }}>
+                    Annual Household Income ($)
+                    <input
+                      type="number"
+                      min={0}
+                      step={500}
+                      value={intake.annualHouseholdIncome}
+                      onChange={(e) =>
+                        setIntake({
+                          ...intake,
+                          annualHouseholdIncome: Math.max(0, Number(e.target.value) || 0),
+                        })
+                      }
+                      style={{
+                        padding: "10px 12px",
+                        borderRadius: "10px",
+                        border: "1px solid #cbd5e1",
+                        fontFamily: "inherit",
+                      }}
+                    />
+                  </label>
+
+                  <label style={{ display: "grid", gap: "6px", fontSize: "13px", fontWeight: 600 }}>
+                    Formulary Tier
+                    <select
+                      value={intake.formularyTier}
+                      onChange={(e) =>
+                        setIntake({
+                          ...intake,
+                          formularyTier: e.target.value as SalusIntake["formularyTier"],
+                        })
+                      }
+                      style={{
+                        padding: "10px 12px",
+                        borderRadius: "10px",
+                        border: "1px solid #cbd5e1",
+                        fontFamily: "inherit",
+                        backgroundColor: "#ffffff",
                       }}
                     >
-                      {validationError}
-                    </div>
-                  )}
+                      <option value="Uninsured / Cash">Uninsured / Cash</option>
+                      <option value="Tier 1 Generic">Tier 1 Generic</option>
+                      <option value="Tier 2 Preferred Brand">Tier 2 Preferred Brand</option>
+                      <option value="Tier 3 Non-Preferred">Tier 3 Non-Preferred</option>
+                    </select>
+                  </label>
+                </div>
 
-                  <div>
+                <div style={{ display: "grid", gap: "12px" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    <strong style={{ fontSize: "14px", color: "#14261c" }}>Medications</strong>
                     <button
-                      type="submit"
+                      type="button"
+                      onClick={addMedication}
                       style={{
-                        padding: "12px 22px",
-                        borderRadius: "12px",
-                        border: "none",
-                        backgroundColor: "#15803d",
-                        color: "#ffffff",
+                        padding: "6px 12px",
+                        borderRadius: "10px",
+                        border: "1px solid #86efac",
+                        backgroundColor: "#f0fdf4",
+                        color: "#166534",
+                        fontSize: "12px",
                         fontWeight: 600,
-                        fontSize: "14px",
                         cursor: "pointer",
                         fontFamily: "inherit",
                       }}
                     >
-                      Calculate Instant Savings &amp; AI Action Plan →
+                      + Add Medication
                     </button>
                   </div>
-                </form>
-              </section>
+
+                  {intake.medications.map((med, idx) => (
+                    <div
+                      key={med.id}
+                      style={{
+                        display: "grid",
+                        gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr)) auto",
+                        gap: "10px",
+                        alignItems: "center",
+                        padding: "12px",
+                        borderRadius: "14px",
+                        border: "1px solid #e2e8f0",
+                        backgroundColor: "#fafdfb",
+                      }}
+                    >
+                      <input
+                        type="text"
+                        placeholder="Medication name"
+                        value={med.name}
+                        onChange={(e) => updateMedication(idx, { name: e.target.value })}
+                        style={{
+                          padding: "9px 11px",
+                          borderRadius: "9px",
+                          border: "1px solid #cbd5e1",
+                          fontFamily: "inherit",
+                        }}
+                      />
+                      <input
+                        type="text"
+                        placeholder="Dosage (e.g. 10mg)"
+                        value={med.dosage}
+                        onChange={(e) => updateMedication(idx, { dosage: e.target.value })}
+                        style={{
+                          padding: "9px 11px",
+                          borderRadius: "9px",
+                          border: "1px solid #cbd5e1",
+                          fontFamily: "inherit",
+                        }}
+                      />
+                      <input
+                        type="number"
+                        min={0}
+                        placeholder="Monthly retail $"
+                        value={med.monthlyRetailCost}
+                        onChange={(e) =>
+                          updateMedication(idx, {
+                            monthlyRetailCost: Math.max(0, Number(e.target.value) || 0),
+                          })
+                        }
+                        style={{
+                          padding: "9px 11px",
+                          borderRadius: "9px",
+                          border: "1px solid #cbd5e1",
+                          fontFamily: "inherit",
+                        }}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => removeMedication(idx)}
+                        disabled={intake.medications.length <= 1}
+                        style={{
+                          padding: "9px 12px",
+                          borderRadius: "9px",
+                          border: "1px solid #e2e8f0",
+                          backgroundColor: "#ffffff",
+                          color: "#4b5852",
+                          cursor: intake.medications.length <= 1 ? "not-allowed" : "pointer",
+                          fontFamily: "inherit",
+                        }}
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  ))}
+                </div>
+
+                {validationError && (
+                  <div style={{ color: "#b91c1c", fontSize: "13px", fontWeight: 600 }}>
+                    {validationError}
+                  </div>
+                )}
+
+                <div style={{ display: "flex", justifyContent: "flex-end" }}>
+                  <button
+                    type="submit"
+                    style={{
+                      padding: "12px 22px",
+                      borderRadius: "12px",
+                      border: "none",
+                      backgroundColor: "#15803d",
+                      color: "#ffffff",
+                      fontSize: "14px",
+                      fontWeight: 600,
+                      cursor: "pointer",
+                      fontFamily: "inherit",
+                    }}
+                  >
+                    Calculate Savings &amp; AI Coach →
+                  </button>
+                </div>
+              </form>
             )}
 
             {step === 2 && (
@@ -1250,25 +1159,22 @@ export default function SalusHomePage() {
               >
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                   <div>
-                    <h2 style={{ fontSize: "24px", fontWeight: 700, margin: 0 }}>
-                      Instant Savings &amp; AI Cost-Reduction Strategy
+                    <div style={{ fontSize: "12px", fontWeight: 700, color: "#15803d" }}>
+                      2026 FPL STANDING: {summary.fplPercent}% FPL
+                    </div>
+                    <h2 style={{ fontSize: "22px", fontWeight: 700, margin: "4px 0 0" }}>
+                      Matched Assistance &amp; Cost-Savings Strategy
                     </h2>
-                    <p style={{ fontSize: "13px", color: "#4b5852", margin: "6px 0 0" }}>
-                      2026 FPL: <strong>{summary.fplPercent}%</strong> • Total Est. Savings:{" "}
-                      <strong style={{ color: "#15803d" }}>
-                        ${summary.totalMonthlySavings.toFixed(2)}/mo
-                      </strong>
-                    </p>
                   </div>
                   <button
                     type="button"
                     onClick={() => setStep(1)}
                     style={{
-                      background: "none",
-                      border: "none",
-                      textDecoration: "underline",
+                      padding: "8px 14px",
+                      borderRadius: "10px",
+                      border: "1px solid #cbd5e1",
+                      backgroundColor: "#ffffff",
                       cursor: "pointer",
-                      fontSize: "13px",
                       fontFamily: "inherit",
                     }}
                   >
@@ -1276,125 +1182,71 @@ export default function SalusHomePage() {
                   </button>
                 </div>
 
-                {/* AI Savings Coach Box */}
-                <div
-                  style={{
-                    borderRadius: "18px",
-                    border: "1px solid #86efac",
-                    backgroundColor: "#f0fdf4",
-                    padding: "18px",
-                    display: "grid",
-                    gap: "10px",
-                  }}
-                >
+                {summary.matches.map((m, i) => (
                   <div
+                    key={`${m.medicationName}-${i}`}
+                    onClick={() => setSelectedMatchIndex(i)}
                     style={{
-                      display: "flex",
-                      justifyContent: "space-between",
-                      alignItems: "center",
+                      padding: "16px",
+                      borderRadius: "16px",
+                      border:
+                        selectedMatchIndex === i ? "2px solid #15803d" : "1px solid #dcfce7",
+                      backgroundColor: selectedMatchIndex === i ? "#f0fdf4" : "#ffffff",
+                      cursor: "pointer",
+                      display: "grid",
+                      gap: "6px",
                     }}
                   >
-                    <span style={{ fontSize: "12px", fontWeight: 700, color: "#15803d" }}>
-                      SALUS AI ADVOCATE • DE-IDENTIFIED SAVINGS STRATEGY
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => generateAiSavingsStrategy(summary.fplPercent, intake)}
-                      style={{
-                        background: "none",
-                        border: "none",
-                        color: "#166534",
-                        fontSize: "12px",
-                        fontWeight: 600,
-                        textDecoration: "underline",
-                        cursor: "pointer",
-                        fontFamily: "inherit",
-                      }}
-                    >
-                      {isLoadingAiCoach ? "Generating..." : "Refresh AI Tips"}
-                    </button>
+                    <div style={{ display: "flex", justifyContent: "space-between", gap: "12px" }}>
+                      <strong>
+                        {m.medicationName} — {m.programName}
+                      </strong>
+                      <span style={{ fontWeight: 700, color: "#15803d" }}>
+                        Est. Save ${m.estimatedMonthlySavings}/mo
+                      </span>
+                    </div>
+                    <div style={{ fontSize: "13px", color: "#4b5852" }}>{m.plainLanguageSummary}</div>
                   </div>
+                ))}
 
-                  {aiCoach && (
+                <div
+                  style={{
+                    padding: "18px",
+                    borderRadius: "16px",
+                    backgroundColor: "#f7fbf9",
+                    border: "1px solid #bbf7d0",
+                    display: "grid",
+                    gap: "8px",
+                  }}
+                >
+                  <strong style={{ fontSize: "14px", color: "#14532d" }}>
+                    AI Cost-Savings Coach
+                  </strong>
+                  {isLoadingAiCoach ? (
+                    <div style={{ fontSize: "13px", color: "#4b5852" }}>
+                      Generating savings action steps...
+                    </div>
+                  ) : aiCoach ? (
                     <>
-                      <div style={{ fontWeight: 700, fontSize: "15px", color: "#14261c" }}>
-                        {aiCoach.headline}
-                      </div>
-                      <ul style={{ margin: 0, paddingLeft: "20px", fontSize: "13px", color: "#3f4a45", lineHeight: 1.6 }}>
-                        {aiCoach.actionSteps.map((tip) => (
-                          <li key={tip}>{tip}</li>
+                      <div style={{ fontWeight: 600, fontSize: "14px" }}>{aiCoach.headline}</div>
+                      <ul
+                        style={{
+                          margin: 0,
+                          paddingLeft: "20px",
+                          fontSize: "13px",
+                          display: "grid",
+                          gap: "4px",
+                        }}
+                      >
+                        {aiCoach.actionSteps.map((s, idx) => (
+                          <li key={idx}>{s}</li>
                         ))}
                       </ul>
-                      <div
-                        style={{
-                          padding: "10px 12px",
-                          borderRadius: "10px",
-                          backgroundColor: "#ffffff",
-                          border: "1px solid #bbf7d0",
-                          fontSize: "12px",
-                          color: "#166534",
-                        }}
-                      >
-                        <strong>What to say at the pharmacy counter:</strong> &ldquo;
-                        {aiCoach.pharmacistScript}&rdquo;
-                      </div>
                     </>
-                  )}
+                  ) : null}
                 </div>
 
-                <div style={{ display: "grid", gap: "10px" }}>
-                  {summary.matches.map((match, idx) => {
-                    const selected = selectedMatchIndex === idx;
-                    return (
-                      <div
-                        key={match.medicationId}
-                        role="button"
-                        tabIndex={0}
-                        onClick={() => {
-                          setSelectedMatchIndex(idx);
-                          setHumanConfirmed(false);
-                        }}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter" || e.key === " ") {
-                            setSelectedMatchIndex(idx);
-                            setHumanConfirmed(false);
-                          }
-                        }}
-                        style={{
-                          padding: "16px",
-                          borderRadius: "16px",
-                          border: selected ? "1.5px solid #15803d" : "1px solid #dce5e0",
-                          backgroundColor: selected ? "#f7fbf9" : "#ffffff",
-                          cursor: "pointer",
-                        }}
-                      >
-                        <div style={{ display: "flex", justifyContent: "space-between", gap: "12px" }}>
-                          <div>
-                            <div style={{ fontSize: "11px", fontWeight: 700, color: "#15803d" }}>
-                              {match.programType.toUpperCase()}
-                            </div>
-                            <div style={{ fontWeight: 700, fontSize: "15px" }}>
-                              {match.medicationName} ({match.dosage}) — {match.programName}
-                            </div>
-                          </div>
-                          <div style={{ textAlign: "right" }}>
-                            <div style={{ fontWeight: 700, color: "#14532d", fontSize: "14px" }}>
-                              Save ~${match.estimatedMonthlySavings.toFixed(2)}/mo
-                            </div>
-                            <div style={{ fontSize: "12px", color: "#4b5852" }}>
-                              Out-of-pocket: ${match.projectedMonthlyOutOfPocket.toFixed(2)}/mo
-                            </div>
-                          </div>
-                        </div>
-                        <p style={{ fontSize: "13px", color: "#3f4a45", margin: "8px 0 0", lineHeight: 1.5 }}>
-                          {match.plainLanguageSummary}
-                        </p>
-                      </div>
-                    );
-                  })}
-                </div>
-
-                <div>
+                <div style={{ display: "flex", justifyContent: "flex-end" }}>
                   <button
                     type="button"
                     onClick={() => setStep(3)}
@@ -1404,19 +1256,19 @@ export default function SalusHomePage() {
                       border: "none",
                       backgroundColor: "#15803d",
                       color: "#ffffff",
-                      fontWeight: 600,
                       fontSize: "14px",
+                      fontWeight: 600,
                       cursor: "pointer",
                       fontFamily: "inherit",
                     }}
                   >
-                    Generate Draft Packet &amp; Clinic Checklist →
+                    Continue to Clinic Checklist →
                   </button>
                 </div>
               </section>
             )}
 
-            {step === 3 && selectedMatch && (
+            {step === 3 && (
               <section
                 style={{
                   backgroundColor: "#ffffff",
@@ -1424,122 +1276,61 @@ export default function SalusHomePage() {
                   borderRadius: "24px",
                   padding: "28px",
                   display: "grid",
-                  gap: "16px",
+                  gap: "18px",
                 }}
               >
-                <div
-                  style={{
-                    display: "flex",
-                    flexWrap: "wrap",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    gap: "10px",
-                  }}
-                >
-                  <h2 style={{ fontSize: "24px", fontWeight: 700, margin: 0 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <h2 style={{ fontSize: "22px", fontWeight: 700, margin: 0 }}>
                     Draft Packet &amp; Clinic Attachment Checklist
                   </h2>
-
-                  <label
-                    style={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: "8px",
-                      fontSize: "12px",
-                      fontWeight: 600,
-                      backgroundColor: "#f0fdf4",
-                      border: "1px solid #86efac",
-                      padding: "7px 12px",
-                      borderRadius: "999px",
-                      cursor: "pointer",
-                    }}
-                  >
+                  <label style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "13px" }}>
                     <input
                       type="checkbox"
                       checked={clinicMode}
                       onChange={(e) => setClinicMode(e.target.checked)}
                     />
-                    Clinic Navigator Attachment Checklist
+                    Clinic Navigator Mode
                   </label>
                 </div>
 
-                <div
-                  style={{
-                    padding: "16px",
-                    borderRadius: "14px",
-                    backgroundColor: "#f0fdf4",
-                    border: "1px solid #bbf7d0",
-                    fontSize: "13px",
-                    lineHeight: 1.6,
-                  }}
-                >
-                  <strong>Draft Rationale Summary:</strong>
-                  <p style={{ margin: "6px 0 0" }}>{selectedMatch.draftAppealRationale}</p>
+                <div style={{ display: "grid", gap: "10px" }}>
+                  {CLINIC_CHECKLIST_ITEMS.map((item) => (
+                    <label
+                      key={item}
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "10px",
+                        padding: "12px 14px",
+                        borderRadius: "12px",
+                        border: "1px solid #e2e8f0",
+                        fontSize: "13.5px",
+                        cursor: "pointer",
+                      }}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={Boolean(checkedAttachments[item])}
+                        onChange={(e) =>
+                          setCheckedAttachments((prev) => ({
+                            ...prev,
+                            [item]: e.target.checked,
+                          }))
+                        }
+                      />
+                      <span>{item}</span>
+                    </label>
+                  ))}
                 </div>
 
-                {clinicMode && (
-                  <div
-                    style={{
-                      padding: "16px",
-                      borderRadius: "14px",
-                      backgroundColor: "#f7fbf9",
-                      border: "1px solid #bbf7d0",
-                      fontSize: "13px",
-                      display: "grid",
-                      gap: "10px",
-                    }}
-                  >
-                    <strong style={{ color: "#14532d" }}>
-                      Required Clinic &amp; Navigator Attachments Checklist (Check off as gathered):
-                    </strong>
-                    {CLINIC_CHECKLIST_ITEMS.map((item) => (
-                      <label
-                        key={item}
-                        style={{ display: "flex", alignItems: "flex-start", gap: "8px", cursor: "pointer" }}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={Boolean(checkedAttachments[item])}
-                          onChange={(e) =>
-                            setCheckedAttachments((prev) => ({
-                              ...prev,
-                              [item]: e.target.checked,
-                            }))
-                          }
-                          style={{ marginTop: "3px" }}
-                        />
-                        <span>{item}</span>
-                      </label>
-                    ))}
-                  </div>
-                )}
-
-                <div
-                  style={{
-                    padding: "16px",
-                    borderRadius: "14px",
-                    backgroundColor: "#fffbeb",
-                    border: "1px solid #fcd34d",
-                    color: "#78350f",
-                    fontSize: "13px",
-                  }}
-                >
-                  <strong>Human Verification Needed (Left Blank in PDF):</strong>
-                  <ul style={{ margin: "8px 0 0", paddingLeft: "20px" }}>
-                    {selectedMatch.missingFieldsToVerify.map((field) => (
-                      <li key={field}>{field}</li>
-                    ))}
-                  </ul>
-                </div>
-
-                <div style={{ display: "flex", gap: "10px" }}>
+                <div style={{ display: "flex", justifyContent: "space-between" }}>
                   <button
                     type="button"
                     onClick={() => setStep(2)}
                     style={{
                       padding: "10px 16px",
-                      borderRadius: "12px",
-                      border: "1px solid #cbd5d0",
+                      borderRadius: "10px",
+                      border: "1px solid #cbd5e1",
                       backgroundColor: "#ffffff",
                       cursor: "pointer",
                       fontFamily: "inherit",
@@ -1556,18 +1347,19 @@ export default function SalusHomePage() {
                       border: "none",
                       backgroundColor: "#15803d",
                       color: "#ffffff",
+                      fontSize: "14px",
                       fontWeight: 600,
                       cursor: "pointer",
                       fontFamily: "inherit",
                     }}
                   >
-                    Proceed to Review &amp; Export →
+                    Review &amp; Export PDF →
                   </button>
                 </div>
               </section>
             )}
 
-            {step === 4 && selectedMatch && (
+            {step === 4 && (
               <section
                 style={{
                   backgroundColor: "#ffffff",
@@ -1575,36 +1367,12 @@ export default function SalusHomePage() {
                   borderRadius: "24px",
                   padding: "28px",
                   display: "grid",
-                  gap: "16px",
+                  gap: "18px",
                 }}
               >
-                <h2 style={{ fontSize: "24px", fontWeight: 700, margin: 0 }}>
-                  Review Before Submitting &amp; Export PDF
+                <h2 style={{ fontSize: "22px", fontWeight: 700, margin: 0 }}>
+                  Human Review &amp; PDF Export
                 </h2>
-
-                <div
-                  style={{
-                    padding: "14px",
-                    borderRadius: "14px",
-                    backgroundColor: "#f7fbf9",
-                    border: "1px solid #dce5e0",
-                    fontSize: "13px",
-                    display: "grid",
-                    gap: "4px",
-                  }}
-                >
-                  <div>
-                    <strong>Applicant:</strong> {intake.patientFullName} (DOB: {intake.dateOfBirth})
-                  </div>
-                  <div>
-                    <strong>Selected Program:</strong> {selectedMatch.programName}
-                  </div>
-                  <div>
-                    <strong>Projected Monthly Out-of-Pocket:</strong> $
-                    {selectedMatch.projectedMonthlyOutOfPocket.toFixed(2)}/mo (Est. savings $
-                    {selectedMatch.estimatedMonthlySavings.toFixed(2)}/mo)
-                  </div>
-                </div>
 
                 <label
                   style={{
@@ -1614,8 +1382,8 @@ export default function SalusHomePage() {
                     padding: "14px",
                     borderRadius: "14px",
                     backgroundColor: "#f0fdf4",
-                    border: "1px solid #bbf7d0",
-                    fontSize: "13px",
+                    border: "1px solid #86efac",
+                    fontSize: "13.5px",
                     cursor: "pointer",
                   }}
                 >
@@ -1623,23 +1391,21 @@ export default function SalusHomePage() {
                     type="checkbox"
                     checked={humanConfirmed}
                     onChange={(e) => setHumanConfirmed(e.target.checked)}
-                    style={{ marginTop: "3px" }}
                   />
                   <span>
-                    I have reviewed the draft details above and understand Salus never auto-submits
-                    forms. A human or licensed clinical navigator must verify blank fields before
-                    submission.
+                    I confirm a patient, navigator, or clinician has reviewed this packet and
+                    that no medical diagnosis or dosing decision is being auto-submitted.
                   </span>
                 </label>
 
-                <div style={{ display: "flex", gap: "10px" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                   <button
                     type="button"
                     onClick={() => setStep(3)}
                     style={{
                       padding: "10px 16px",
-                      borderRadius: "12px",
-                      border: "1px solid #cbd5d0",
+                      borderRadius: "10px",
+                      border: "1px solid #cbd5e1",
                       backgroundColor: "#ffffff",
                       cursor: "pointer",
                       fontFamily: "inherit",
@@ -1647,6 +1413,7 @@ export default function SalusHomePage() {
                   >
                     ← Back
                   </button>
+
                   <button
                     type="button"
                     disabled={!humanConfirmed || isExporting}
@@ -1655,14 +1422,15 @@ export default function SalusHomePage() {
                       padding: "12px 22px",
                       borderRadius: "12px",
                       border: "none",
-                      backgroundColor: !humanConfirmed || isExporting ? "#cbd5d0" : "#15803d",
+                      backgroundColor: humanConfirmed ? "#15803d" : "#94a3b8",
                       color: "#ffffff",
+                      fontSize: "14px",
                       fontWeight: 600,
-                      cursor: !humanConfirmed || isExporting ? "not-allowed" : "pointer",
+                      cursor: humanConfirmed ? "pointer" : "not-allowed",
                       fontFamily: "inherit",
                     }}
                   >
-                    {isExporting ? "Generating PDF..." : "Download Multi-Page Review PDF"}
+                    {isExporting ? "Generating PDF..." : "Download Review Packet PDF"}
                   </button>
                 </div>
               </section>
@@ -1670,7 +1438,7 @@ export default function SalusHomePage() {
           </div>
         )}
 
-        {/* VIEW 3: HOSPITAL & CLINIC CHARITY CARE SCREENER */}
+        {/* VIEW 3: HOSPITAL & CLINIC CHARITY CARE */}
         {view === "charity" && (
           <section
             style={{
@@ -1683,15 +1451,9 @@ export default function SalusHomePage() {
             }}
           >
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <div>
-                <h2 style={{ fontSize: "26px", fontWeight: 700, margin: 0 }}>
-                  Hospital &amp; Clinic Charity Care (501(r)) Screener
-                </h2>
-                <p style={{ fontSize: "14px", color: "#4b5852", margin: "6px 0 0" }}>
-                  Check whether a hospital or clinic bill qualifies for sliding-scale financial
-                  assistance under 2026 HHS Federal Poverty Guidelines.
-                </p>
-              </div>
+              <h2 style={{ fontSize: "26px", fontWeight: 700, margin: 0, color: "#14261c" }}>
+                Hospital &amp; Clinic Charity Care Screener
+              </h2>
               <button
                 type="button"
                 onClick={() => setView("home")}
@@ -1711,7 +1473,7 @@ export default function SalusHomePage() {
             <div
               style={{
                 display: "grid",
-                gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
+                gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))",
                 gap: "14px",
               }}
             >
@@ -1719,13 +1481,13 @@ export default function SalusHomePage() {
                 Hospital or Clinic Name
                 <input
                   type="text"
-                  placeholder="e.g., County General Hospital"
+                  placeholder="e.g., Community Regional Hospital"
                   value={facilityName}
                   onChange={(e) => setFacilityName(e.target.value)}
                   style={{
                     padding: "10px 12px",
-                    borderRadius: "12px",
-                    border: "1px solid #cbd5d0",
+                    borderRadius: "10px",
+                    border: "1px solid #cbd5e1",
                     fontFamily: "inherit",
                   }}
                 />
@@ -1745,46 +1507,45 @@ export default function SalusHomePage() {
                   }
                   style={{
                     padding: "10px 12px",
-                    borderRadius: "12px",
-                    border: "1px solid #cbd5d0",
+                    borderRadius: "10px",
+                    border: "1px solid #cbd5e1",
+                    backgroundColor: "#ffffff",
                     fontFamily: "inherit",
                   }}
                 >
-                  <option value="Nonprofit Hospital">Nonprofit Hospital (IRS 501(r))</option>
+                  <option value="Nonprofit Hospital">Nonprofit Hospital</option>
                   <option value="Community / County Clinic">Community / County Clinic</option>
                   <option value="Private / Urgent Care">Private / Urgent Care</option>
                 </select>
               </label>
 
               <label style={{ display: "grid", gap: "6px", fontSize: "13px", fontWeight: 600 }}>
-                Total Medical Bill Amount ($)
+                Bill Amount ($)
                 <input
                   type="number"
                   min={0}
-                  step={50}
                   value={billAmount}
-                  onChange={(e) => setBillAmount(Number(e.target.value))}
+                  onChange={(e) => setBillAmount(Math.max(0, Number(e.target.value) || 0))}
                   style={{
                     padding: "10px 12px",
-                    borderRadius: "12px",
-                    border: "1px solid #cbd5d0",
+                    borderRadius: "10px",
+                    border: "1px solid #cbd5e1",
                     fontFamily: "inherit",
                   }}
                 />
               </label>
 
               <label style={{ display: "grid", gap: "6px", fontSize: "13px", fontWeight: 600 }}>
-                Annual Household Income ($)
+                Annual Income ($)
                 <input
                   type="number"
                   min={0}
-                  step={500}
                   value={charityIncome}
-                  onChange={(e) => setCharityIncome(Number(e.target.value))}
+                  onChange={(e) => setCharityIncome(Math.max(0, Number(e.target.value) || 0))}
                   style={{
                     padding: "10px 12px",
-                    borderRadius: "12px",
-                    border: "1px solid #cbd5d0",
+                    borderRadius: "10px",
+                    border: "1px solid #cbd5e1",
                     fontFamily: "inherit",
                   }}
                 />
@@ -1795,98 +1556,94 @@ export default function SalusHomePage() {
                 <input
                   type="number"
                   min={1}
-                  max={15}
+                  max={12}
                   value={charityHouseholdSize}
-                  onChange={(e) => setCharityHouseholdSize(Number(e.target.value))}
+                  onChange={(e) =>
+                    setCharityHouseholdSize(Math.max(1, Number(e.target.value) || 1))
+                  }
                   style={{
                     padding: "10px 12px",
-                    borderRadius: "12px",
-                    border: "1px solid #cbd5d0",
+                    borderRadius: "10px",
+                    border: "1px solid #cbd5e1",
                     fontFamily: "inherit",
                   }}
                 />
               </label>
             </div>
 
-            <label style={{ display: "inline-flex", alignItems: "center", gap: "8px", fontSize: "13px" }}>
+            <label style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "13.5px" }}>
               <input
                 type="checkbox"
                 checked={charityUninsured}
                 onChange={(e) => setCharityUninsured(e.target.checked)}
               />
-              Patient was uninsured or underinsured at time of visit
+              Uninsured or facing high out-of-pocket medical balance
             </label>
 
-            {/* Deterministic Charity Care Outcome Card */}
             <div
               style={{
-                borderRadius: "18px",
-                border: "1.5px solid #15803d",
+                padding: "18px",
+                borderRadius: "16px",
                 backgroundColor: "#f0fdf4",
-                padding: "20px",
+                border: "1px solid #86efac",
                 display: "grid",
-                gap: "10px",
+                gap: "6px",
               }}
             >
-              <div style={{ fontSize: "12px", fontWeight: 700, color: "#15803d" }}>
-                2026 FPL: {charityAssessment.fplPercent}% • {charityAssessment.tierLabel}
+              <strong style={{ fontSize: "15px", color: "#14532d" }}>
+                {charityAssessment.tierLabel} ({charityAssessment.fplPercent}% FPL)
+              </strong>
+              <div style={{ fontSize: "14px", color: "#1c2421" }}>
+                Estimated Potential Reduction: ${charityAssessment.estimatedBillReduction.toLocaleString()} •
+                Estimated Remaining Balance: ${charityAssessment.estimatedRemainingBalance.toLocaleString()}
               </div>
-              <div style={{ fontSize: "22px", fontWeight: 700, color: "#14261c" }}>
-                Est. Bill Reduction: ${charityAssessment.estimatedBillReduction.toFixed(2)} (
-                {charityAssessment.estimatedDiscountPercent}% off) • Est. Balance: $
-                {charityAssessment.estimatedRemainingBalance.toFixed(2)}
-              </div>
-              <p style={{ fontSize: "13px", color: "#3f4a45", margin: 0, lineHeight: 1.6 }}>
-                {charityAssessment.plainLanguageGuidance}
-              </p>
+              <div style={{ fontSize: "13px", color: "#4b5852" }}>{charityAssessment.plainLanguageGuidance}</div>
             </div>
 
-            <div style={{ display: "grid", gap: "8px" }}>
+            <div style={{ display: "grid", gap: "10px" }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <strong style={{ fontSize: "14px" }}>
-                  Draft Charity Care &amp; Itemized Bill Request Letter
-                </strong>
+                <strong style={{ fontSize: "14px" }}>Itemized Bill &amp; Charity Care Request Letter</strong>
                 <button
                   type="button"
                   onClick={() => {
-                    void navigator.clipboard.writeText(charityAssessment.draftLetter);
+                    void navigator.clipboard.writeText(charityLetterText);
                     setCopiedCharityLetter(true);
                   }}
                   style={{
-                    padding: "8px 14px",
+                    padding: "7px 14px",
                     borderRadius: "10px",
-                    border: "none",
-                    backgroundColor: "#15803d",
-                    color: "#ffffff",
+                    border: "1px solid #15803d",
+                    backgroundColor: "#ffffff",
+                    color: "#15803d",
                     fontSize: "12px",
                     fontWeight: 600,
                     cursor: "pointer",
                     fontFamily: "inherit",
                   }}
                 >
-                  {copiedCharityLetter ? "Copied Letter ✓" : "Copy Request Letter"}
+                  {copiedCharityLetter ? "Copied Letter!" : "Copy Letter"}
                 </button>
               </div>
-              <pre
+              <textarea
+                readOnly
+                rows={10}
+                value={charityLetterText}
                 style={{
-                  margin: 0,
-                  padding: "16px",
-                  borderRadius: "14px",
-                  border: "1px solid #cbd5d0",
-                  backgroundColor: "#f7fbf9",
-                  fontSize: "12.5px",
-                  lineHeight: 1.6,
-                  whiteSpace: "pre-wrap",
+                  width: "100%",
+                  boxSizing: "border-box",
+                  padding: "14px",
+                  borderRadius: "12px",
+                  border: "1px solid #cbd5e1",
+                  fontSize: "13px",
+                  lineHeight: 1.55,
                   fontFamily: "inherit",
                 }}
-              >
-                {charityAssessment.draftLetter}
-              </pre>
+              />
             </div>
           </section>
         )}
 
-        {/* VIEW 4: MEDICINE ALTERNATIVES + "ASK YOUR DOCTOR" NOTE */}
+        {/* VIEW 4: FIND MEDICINE ALTERNATIVES */}
         {view === "alternatives" && (
           <section
             style={{
@@ -1899,16 +1656,9 @@ export default function SalusHomePage() {
             }}
           >
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <div>
-                <h2 style={{ fontSize: "26px", fontWeight: 700, margin: 0 }}>
-                  Medicine Alternatives &amp; &ldquo;Ask Your Doctor&rdquo; Card
-                </h2>
-                <p style={{ fontSize: "14px", color: "#4b5852", margin: "6px 0 0" }}>
-                  Live autocomplete via NIH RxNorm &amp; openFDA. Add any option to build a
-                  printable/copyable discussion note for your doctor.{" "}
-                  {isSearchingMeds ? "Searching..." : ""}
-                </p>
-              </div>
+              <h2 style={{ fontSize: "26px", fontWeight: 700, margin: 0, color: "#14261c" }}>
+                Medicine Alternatives &amp; &ldquo;Ask Your Doctor&rdquo; Note
+              </h2>
               <button
                 type="button"
                 onClick={() => setView("home")}
@@ -1925,224 +1675,187 @@ export default function SalusHomePage() {
               </button>
             </div>
 
-            {/* "Ask Your Doctor" Discussion Card */}
-            {doctorNoteItems.length > 0 && (
-              <div
-                style={{
-                  borderRadius: "18px",
-                  border: "1.5px solid #15803d",
-                  backgroundColor: "#f0fdf4",
-                  padding: "18px",
-                  display: "grid",
-                  gap: "10px",
-                }}
-              >
-                <div
-                  style={{
-                    display: "flex",
-                    flexWrap: "wrap",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    gap: "8px",
-                  }}
-                >
-                  <strong style={{ fontSize: "15px", color: "#14532d" }}>
-                    Ask Your Doctor / Pharmacist Discussion Note ({doctorNoteItems.length} selected)
-                  </strong>
-                  <div style={{ display: "flex", gap: "8px" }}>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        void navigator.clipboard.writeText(formattedDoctorNote);
-                        setCopiedDoctorNote(true);
-                      }}
-                      style={{
-                        padding: "8px 14px",
-                        borderRadius: "10px",
-                        border: "none",
-                        backgroundColor: "#15803d",
-                        color: "#ffffff",
-                        fontSize: "12px",
-                        fontWeight: 600,
-                        cursor: "pointer",
-                        fontFamily: "inherit",
-                      }}
-                    >
-                      {copiedDoctorNote ? "Copied Note ✓" : "Copy Note for My Visit"}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setDoctorNoteItems([])}
-                      style={{
-                        padding: "8px 12px",
-                        borderRadius: "10px",
-                        border: "1px solid #86efac",
-                        backgroundColor: "#ffffff",
-                        fontSize: "12px",
-                        cursor: "pointer",
-                        fontFamily: "inherit",
-                      }}
-                    >
-                      Clear
-                    </button>
-                  </div>
-                </div>
-                <pre
-                  style={{
-                    margin: 0,
-                    fontSize: "13px",
-                    lineHeight: 1.55,
-                    whiteSpace: "pre-wrap",
-                    fontFamily: "inherit",
-                    color: "#1c2421",
-                  }}
-                >
-                  {formattedDoctorNote}
-                </pre>
-              </div>
-            )}
-
             <div style={{ position: "relative" }}>
               <input
                 type="text"
-                placeholder="Type any medication name (e.g., Dulaglutide, Apixaban, Lisinopril)..."
+                placeholder="Search medication or ingredient (e.g., Lipitor, Eliquis, Metformin)..."
                 value={altSearch}
                 onFocus={() => setShowSuggestions(true)}
-                onBlur={() => setTimeout(() => setShowSuggestions(false), 160)}
-                onChange={(e) => {
-                  setAltSearch(e.target.value);
-                  setShowSuggestions(true);
-                }}
+                onBlur={() => setTimeout(() => setShowSuggestions(false), 150)}
+                onChange={(e) => setAltSearch(e.target.value)}
                 style={{
                   width: "100%",
                   boxSizing: "border-box",
-                  padding: "12px 16px",
-                  borderRadius: "14px",
-                  border: "1px solid #cbd5d0",
+                  padding: "12px 14px",
+                  borderRadius: "12px",
+                  border: "1px solid #cbd5e1",
                   fontSize: "14px",
                   fontFamily: "inherit",
                 }}
               />
-
               {showSuggestions && liveSuggestions.length > 0 && (
                 <div
                   style={{
-                    marginTop: "6px",
-                    border: "1px solid #bbf7d0",
-                    borderRadius: "14px",
+                    position: "absolute",
+                    top: "100%",
+                    left: 0,
+                    right: 0,
+                    zIndex: 5,
                     backgroundColor: "#ffffff",
-                    boxShadow: "0 10px 24px rgba(20, 38, 28, 0.08)",
-                    overflow: "hidden",
+                    border: "1px solid #cbd5e1",
+                    borderRadius: "12px",
+                    marginTop: "4px",
+                    padding: "6px",
+                    boxShadow: "0 10px 24px rgba(0,0,0,0.08)",
                   }}
                 >
-                  {liveSuggestions.map((suggestion) => (
+                  {liveSuggestions.map((sug) => (
                     <button
-                      key={suggestion}
+                      key={sug}
                       type="button"
                       onMouseDown={() => {
-                        setAltSearch(suggestion);
+                        setAltSearch(sug);
                         setShowSuggestions(false);
                       }}
                       style={{
+                        display: "block",
                         width: "100%",
                         textAlign: "left",
-                        padding: "10px 16px",
+                        padding: "8px 10px",
                         border: "none",
-                        borderBottom: "1px solid #eef4f0",
-                        backgroundColor: "#ffffff",
-                        color: "#1c2421",
-                        fontSize: "13px",
+                        background: "none",
+                        borderRadius: "8px",
                         cursor: "pointer",
+                        fontSize: "13px",
                         fontFamily: "inherit",
                       }}
                     >
-                      {suggestion}
+                      {sug}
                     </button>
                   ))}
                 </div>
               )}
             </div>
 
+            {isSearchingMeds && (
+              <div style={{ fontSize: "12.5px", color: "#4b5852" }}>
+                Checking RxNorm &amp; FDA directory...
+              </div>
+            )}
+
             <div style={{ display: "grid", gap: "12px" }}>
-              {liveAlternatives.map((item, i) => {
-                const inNote = doctorNoteItems.some(
+              {liveAlternatives.map((item, idx) => {
+                const selected = doctorNoteItems.some(
                   (x) =>
                     x.brandOrTarget === item.brandOrTarget &&
                     x.genericOrAlternative === item.genericOrAlternative
                 );
                 return (
                   <div
-                    key={`${item.brandOrTarget}-${i}`}
+                    key={`${item.brandOrTarget}-${idx}`}
                     style={{
-                      border: "1px solid #bbf7d0",
+                      padding: "16px",
                       borderRadius: "16px",
-                      padding: "18px",
-                      backgroundColor: "#f7fbf9",
-                      display: "grid",
-                      gap: "8px",
+                      border: "1px solid #dcfce7",
+                      backgroundColor: "#fafdfb",
+                      display: "flex",
+                      flexWrap: "wrap",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      gap: "12px",
                     }}
                   >
-                    <div
+                    <div style={{ display: "grid", gap: "4px", maxWidth: "700px" }}>
+                      <strong>
+                        {item.brandOrTarget} → {item.genericOrAlternative}
+                      </strong>
+                      <span style={{ fontSize: "13px", color: "#15803d", fontWeight: 600 }}>
+                        Typical Retail: ~${item.typicalRetailMonthly}/mo • Est. Discount: ~$
+                        {item.estimatedDiscountMonthly}/mo
+                      </span>
+                      <span style={{ fontSize: "12.5px", color: "#4b5852" }}>
+                        {item.formularyNote}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => toggleDoctorNoteItem(item)}
                       style={{
-                        display: "flex",
-                        flexWrap: "wrap",
-                        justifyContent: "space-between",
-                        gap: "8px",
+                        padding: "9px 14px",
+                        borderRadius: "10px",
+                        border: selected ? "1px solid #15803d" : "1px solid #86efac",
+                        backgroundColor: selected ? "#15803d" : "#ffffff",
+                        color: selected ? "#ffffff" : "#166534",
+                        fontSize: "12px",
+                        fontWeight: 600,
+                        cursor: "pointer",
+                        fontFamily: "inherit",
                       }}
                     >
-                      <div>
-                        <span style={{ fontSize: "12px", color: "#5f6f67" }}>
-                          Medication / Target: {item.brandOrTarget}
-                        </span>
-                        <h3 style={{ margin: "2px 0 0", fontSize: "17px", color: "#14261c" }}>
-                          {item.genericOrAlternative}
-                        </h3>
-                      </div>
-
-                      <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center" }}>
-                        <span
-                          style={{
-                            backgroundColor: "#dcfce7",
-                            color: "#166534",
-                            fontWeight: 700,
-                            fontSize: "13px",
-                            padding: "5px 12px",
-                            borderRadius: "999px",
-                          }}
-                        >
-                          Est. ~${item.estimatedDiscountMonthly}/mo (vs. ${item.typicalRetailMonthly}/mo retail)
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => toggleDoctorNoteItem(item)}
-                          style={{
-                            padding: "6px 12px",
-                            borderRadius: "999px",
-                            border: "1px solid #15803d",
-                            backgroundColor: inNote ? "#15803d" : "#ffffff",
-                            color: inNote ? "#ffffff" : "#166534",
-                            fontSize: "12px",
-                            fontWeight: 600,
-                            cursor: "pointer",
-                            fontFamily: "inherit",
-                          }}
-                        >
-                          {inNote ? "Added to Doctor Note ✓" : "+ Ask Your Doctor"}
-                        </button>
-                      </div>
-                    </div>
-                    <p style={{ fontSize: "13px", color: "#3f4a45", margin: 0 }}>{item.formularyNote}</p>
-                    <p style={{ fontSize: "12px", color: "#166534", margin: 0, fontWeight: 600 }}>
-                      Clinical Note: {item.clinicalGuardrail}
-                    </p>
+                      {selected ? "Added to Doctor Note ✓" : "+ Add to Doctor Note"}
+                    </button>
                   </div>
                 );
               })}
             </div>
+
+            {doctorNoteItems.length > 0 && (
+              <div
+                style={{
+                  padding: "18px",
+                  borderRadius: "16px",
+                  border: "1px solid #86efac",
+                  backgroundColor: "#f0fdf4",
+                  display: "grid",
+                  gap: "10px",
+                }}
+              >
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <strong style={{ fontSize: "14px", color: "#14532d" }}>
+                    Ask Your Doctor Discussion Note
+                  </strong>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void navigator.clipboard.writeText(formattedDoctorNote);
+                      setCopiedDoctorNote(true);
+                    }}
+                    style={{
+                      padding: "6px 12px",
+                      borderRadius: "9px",
+                      border: "1px solid #15803d",
+                      backgroundColor: "#ffffff",
+                      color: "#15803d",
+                      fontSize: "12px",
+                      fontWeight: 600,
+                      cursor: "pointer",
+                      fontFamily: "inherit",
+                    }}
+                  >
+                    {copiedDoctorNote ? "Copied!" : "Copy Doctor Note"}
+                  </button>
+                </div>
+                <textarea
+                  readOnly
+                  rows={6}
+                  value={formattedDoctorNote}
+                  style={{
+                    width: "100%",
+                    boxSizing: "border-box",
+                    padding: "12px",
+                    borderRadius: "10px",
+                    border: "1px solid #bbf7d0",
+                    backgroundColor: "#ffffff",
+                    fontSize: "13px",
+                    fontFamily: "inherit",
+                  }}
+                />
+              </div>
+            )}
           </section>
         )}
 
-        {/* VIEW 5: NEAREST PHARMACY BY ZIP CODE */}
+        {/* VIEW 5: NEAREST PHARMACY BY ZIP */}
         {view === "pharmacy" && (
           <section
             style={{
@@ -2155,16 +1868,9 @@ export default function SalusHomePage() {
             }}
           >
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <div>
-                <h2 style={{ fontSize: "26px", fontWeight: 700, margin: 0 }}>
-                  Top 10 Pharmacies Near Your ZIP Code
-                </h2>
-                <p style={{ fontSize: "14px", color: "#4b5852", margin: "6px 0 0" }}>
-                  {resolvedZip
-                    ? `Showing ${pharmacies.length} options near ${cityState} (${resolvedZip}) • Location data © OpenStreetMap contributors.`
-                    : "Enter any 5-digit U.S. ZIP code below to find nearby pharmacies and open any location in Google Maps."}
-                </p>
-              </div>
+              <h2 style={{ fontSize: "26px", fontWeight: 700, margin: 0, color: "#14261c" }}>
+                Nearest Pharmacy Locator
+              </h2>
               <button
                 type="button"
                 onClick={() => setView("home")}
@@ -2181,20 +1887,22 @@ export default function SalusHomePage() {
               </button>
             </div>
 
-            <form onSubmit={handleZipSearch} style={{ display: "flex", flexWrap: "wrap", gap: "10px" }}>
+            <form
+              onSubmit={handleZipSearch}
+              style={{ display: "flex", flexWrap: "wrap", gap: "10px", alignItems: "center" }}
+            >
               <input
                 type="text"
-                inputMode="numeric"
                 maxLength={5}
-                placeholder="Enter Zip Code"
+                placeholder="Enter 5-digit U.S. ZIP (e.g., 79928)"
                 value={zipInput}
                 onChange={(e) => setZipInput(e.target.value)}
                 style={{
-                  padding: "12px 16px",
+                  padding: "11px 14px",
                   borderRadius: "12px",
-                  border: "1px solid #cbd5d0",
+                  border: "1px solid #cbd5e1",
                   fontSize: "14px",
-                  width: "210px",
+                  width: "240px",
                   fontFamily: "inherit",
                 }}
               />
@@ -2202,14 +1910,14 @@ export default function SalusHomePage() {
                 type="submit"
                 disabled={isSearchingPharmacies}
                 style={{
-                  padding: "12px 20px",
+                  padding: "11px 20px",
                   borderRadius: "12px",
                   border: "none",
-                  backgroundColor: isSearchingPharmacies ? "#86efac" : "#15803d",
+                  backgroundColor: "#15803d",
                   color: "#ffffff",
-                  fontWeight: 600,
                   fontSize: "14px",
-                  cursor: isSearchingPharmacies ? "wait" : "pointer",
+                  fontWeight: 600,
+                  cursor: "pointer",
                   fontFamily: "inherit",
                 }}
               >
@@ -2218,85 +1926,65 @@ export default function SalusHomePage() {
             </form>
 
             {pharmacyError && (
-              <div
-                role="alert"
-                style={{
-                  padding: "12px 14px",
-                  borderRadius: "12px",
-                  backgroundColor: "#fef3c7",
-                  border: "1px solid #fcd34d",
-                  color: "#78350f",
-                  fontSize: "13px",
-                }}
-              >
+              <div style={{ color: "#b91c1c", fontSize: "13.5px", fontWeight: 600 }}>
                 {pharmacyError}
               </div>
             )}
 
-            {pharmacies.length > 0 && (
-              <div style={{ display: "grid", gap: "12px" }}>
-                {pharmacies.map((pharmacy, index) => (
-                  <div
-                    key={pharmacy.id}
-                    style={{
-                      border: "1px solid #bbf7d0",
-                      borderRadius: "16px",
-                      padding: "18px",
-                      backgroundColor: "#f7fbf9",
-                      display: "flex",
-                      flexWrap: "wrap",
-                      justifyContent: "space-between",
-                      alignItems: "center",
-                      gap: "12px",
-                    }}
-                  >
-                    <div style={{ display: "grid", gap: "4px" }}>
-                      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px" }}>
-                        <span style={{ fontWeight: 700, fontSize: "16px" }}>
-                          #{index + 1} {pharmacy.name}
-                        </span>
-                        <span
-                          style={{
-                            backgroundColor: "#dcfce7",
-                            color: "#166534",
-                            fontSize: "11px",
-                            fontWeight: 700,
-                            padding: "3px 9px",
-                            borderRadius: "999px",
-                          }}
-                        >
-                          {pharmacy.category} • {pharmacy.distanceMiles}
-                        </span>
-                      </div>
-                      <div style={{ fontSize: "13px", color: "#4b5852" }}>
-                        {pharmacy.address} • {pharmacy.hours}
-                      </div>
-                      <div style={{ fontSize: "12px", color: "#166534", fontWeight: 600 }}>
-                        {pharmacy.programNotes}
-                      </div>
-                    </div>
-
-                    <a
-                      href={pharmacy.googleMapsUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      style={{
-                        padding: "10px 14px",
-                        borderRadius: "10px",
-                        backgroundColor: "#15803d",
-                        color: "#ffffff",
-                        fontSize: "12px",
-                        fontWeight: 600,
-                        textDecoration: "none",
-                        whiteSpace: "nowrap",
-                      }}
-                    >
-                      Open in Google Maps ↗
-                    </a>
-                  </div>
-                ))}
+            {resolvedZip && (
+              <div style={{ fontSize: "13.5px", color: "#14532d", fontWeight: 600 }}>
+                Showing results near {cityState} ({resolvedZip})
               </div>
             )}
+
+            <div style={{ display: "grid", gap: "12px" }}>
+              {pharmacies.map((p, idx) => (
+                <div
+                  key={p.id}
+                  style={{
+                    padding: "16px",
+                    borderRadius: "16px",
+                    border: "1px solid #dcfce7",
+                    backgroundColor: "#fafdfb",
+                    display: "flex",
+                    flexWrap: "wrap",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    gap: "12px",
+                  }}
+                >
+                  <div style={{ display: "grid", gap: "4px" }}>
+                    <strong>
+                      #{idx + 1} {p.name}
+                    </strong>
+                    <span style={{ fontSize: "12.5px", color: "#15803d", fontWeight: 600 }}>
+                      {p.category} • {p.distanceMiles}
+                    </span>
+                    <span style={{ fontSize: "13px", color: "#3f4a45" }}>
+                      {p.address} • {p.hours}
+                    </span>
+                    <span style={{ fontSize: "12.5px", color: "#4b5852" }}>{p.programNotes}</span>
+                  </div>
+                  <a
+                    href={p.googleMapsUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    style={{
+                      padding: "8px 14px",
+                      borderRadius: "10px",
+                      border: "1px solid #86efac",
+                      backgroundColor: "#ffffff",
+                      color: "#166534",
+                      fontSize: "12.5px",
+                      fontWeight: 600,
+                      textDecoration: "none",
+                    }}
+                  >
+                    Open in Google Maps ↗
+                  </a>
+                </div>
+              ))}
+            </div>
           </section>
         )}
 
@@ -2315,7 +2003,7 @@ export default function SalusHomePage() {
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
               <span
                 style={{
-                  backgroundColor:  "#dcfce7",
+                  backgroundColor: "#dcfce7",
                   color: "#166534",
                   fontSize: "12px",
                   fontWeight: 700,
@@ -2486,15 +2174,13 @@ export default function SalusHomePage() {
             </div>
           </section>
         )}
+      </main>
 
-
-
-      {/* Footer with Gemini Attribution */}
       <footer
         style={{
-          borderTop: "1px solid #bbf7d0",
+          borderTop: "1px solid #a7f3d0",
           backgroundColor: "#ffffff",
-          padding: "20px 24px",
+          padding: "18px 24px",
           fontSize: "12.5px",
           color: "#4b5852",
         }}
@@ -2507,13 +2193,10 @@ export default function SalusHomePage() {
             flexWrap: "wrap",
             justifyContent: "space-between",
             alignItems: "center",
-            gap: "10px",
+            gap: "12px",
           }}
         >
-          <span>
-            <strong>Salus</strong> — Founded by Yohanna Velasquez • Ephemeral, Zero-PHI
-            Healthcare Savings Advocate.
-          </span>
+          <span>Salus • Ephemeral &amp; HIPAA-Safe Healthcare Savings Advocate.</span>
           <span>
             Built with assistance from <strong>Google Gemini</strong> to generate this site.
           </span>
