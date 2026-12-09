@@ -2315,7 +2315,7 @@ export default function SalusHomePage() {
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
               <span
                 style={{
-                  backgroundColor: "#dcfce7",
+                  backgroundColor:  "#dcfce7",
                   color: "#166534",
                   fontSize: "12px",
                   fontWeight: 700,
