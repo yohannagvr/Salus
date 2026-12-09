@@ -2432,9 +2432,62 @@ export default function SalusHomePage() {
                 </p>
               </div>
             </div>
+
+            <div
+              style={{
+                borderRadius: "18px",
+                border: "1px solid #bbf7d0",
+                backgroundColor: "#f7fbf9",
+                padding: "22px",
+                display: "grid",
+                gap: "12px",
+              }}
+            >
+              <div style={{ fontSize: "12px", fontWeight: 700, color: "#15803d" }}>
+                SUSTAINABILITY &amp; BUSINESS MODEL
+              </div>
+              <h3 style={{ fontSize: "19px", fontWeight: 700, margin: 0, color: "#14261c" }}>
+                How Salus Stays Free for Patients &amp; Financially Sustainable
+              </h3>
+              <p style={{ fontSize: "14px", lineHeight: 1.65, color: "#3f4a45", margin: 0 }}>
+                Salus is structured so low-income families and uninsured patients never pay
+                upfront to find prescription savings or screen hospital bills, while
+                funding operations responsibly:
+              </p>
+              <ul
+                style={{
+                  margin: 0,
+                  paddingLeft: "20px",
+                  display: "grid",
+                  gap: "8px",
+                  fontSize: "13.5px",
+                  lineHeight: 1.6,
+                  color: "#1c2421",
+                }}
+              >
+                <li>
+                  <strong>Free for Patients &amp; Low-Income Households:</strong> Savings
+                  matching, 2026 FPL screening, hospital charity care templates, medicine
+                  alternative lookups, and pharmacy locators are free for individual users.
+                </li>
+                <li>
+                  <strong>Community Clinic &amp; Navigator Subscriptions:</strong> Clinics,
+                  care navigators, and organizations can pay for workflow tools that
+                  speed up packet preparation and attachment tracking—without storing PHI
+                  on Salus servers.
+                </li>
+                <li>
+                  <strong>Transparent Advocacy &amp; Ethical Partnerships:</strong> Any
+                  optional medical-bill advocacy fees or program partnerships are clearly
+                  disclosed upfront, compliant with applicable rules, and never built on
+                  selling user or health data.
+                </li>
+              </ul>
+            </div>
           </section>
         )}
-      </main>
+
+
 
       {/* Footer with Gemini Attribution */}
       <footer
