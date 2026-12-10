@@ -797,6 +797,84 @@ export default function SalusHomePage() {
                 </button>
               </div>
             </section>
+
+            {/* Demo Video Section */}
+            <section
+              style={{
+                backgroundColor: "#ffffff",
+                border: "1px solid #bbf7d0",
+                borderRadius: "24px",
+                padding: "28px",
+                boxShadow: "0 10px 28px rgba(21, 128, 61, 0.05)",
+                display: "grid",
+                gap: "16px",
+              }}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  flexWrap: "wrap",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  gap: "12px",
+                }}
+              >
+                <h2
+                  style={{
+                    fontSize: "22px",
+                    fontWeight: 700,
+                    margin: 0,
+                    color: "#14261c",
+                  }}
+                >
+                  Demo Video
+                </h2>
+                <a
+                  href="https://youtu.be/Ez80bCFgYSs"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{
+                    padding: "10px 16px",
+                    borderRadius: "12px",
+                    border: "1px solid #86efac",
+                    backgroundColor: "#f0fdf4",
+                    color: "#166534",
+                    fontSize: "13px",
+                    fontWeight: 600,
+                    textDecoration: "none",
+                  }}
+                >
+                  Open Demo Video in New Tab ↗
+                </a>
+              </div>
+
+              <div
+                style={{
+                  position: "relative",
+                  width: "100%",
+                  paddingTop: "56.25%",
+                  borderRadius: "16px",
+                  overflow: "hidden",
+                  border: "1px solid #d1fae5",
+                  backgroundColor: "#f0fdf4",
+                }}
+              >
+                <iframe
+                  src="https://www.youtube.com/embed/Ez80bCFgYSs"
+                  title="Salus Demo Video"
+                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                  allowFullScreen
+                  style={{
+                    position: "absolute",
+                    top: 0,
+                    left: 0,
+                    width: "100%",
+                    height: "100%",
+                    border: "none",
+                  }}
+                />
+              </div>
+            </section>
           </div>
         )}
 
